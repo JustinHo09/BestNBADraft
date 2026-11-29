@@ -192,18 +192,19 @@ def get_draft_data(conn):
         trades.append({"id": row[0], "group_1":row[1], "group_2":row[2], "pick_1":row[3],
                        "pick_2":row[4], "cash_1_to_2":row[5]})
 
-    pick_number, group_name, pick_made = None, None, False
+    pick_number, group_id, group_name, pick_made = None, None, None, False
     try:
         turn = current_pick(conn)
         seat, round = seat_pick(turn["pick_number"], len(groups))
         pick_number = turn["pick_number"]
+        group_id = turn["group"]
         group_name = next(g["name"] for g in groups if g["id"] == turn["group"])
         pick_made = any(p["pick_number"] == pick_number for p in picks)
     except GameOverError:
         seat, round = None,None
     return {"groups":groups, "picks":picks, "seat":seat, "round":round,
             "pick_number": pick_number, "group_name": group_name, "pick_made": pick_made,
-            "num_rounds": NUM_ROUNDS, "is_over": seat is None, "trades": trades}
+            "num_rounds": NUM_ROUNDS, "is_over": seat is None, "trades": trades, "group_id": group_id}
 
 
 # undrafted players for the list on the board
@@ -263,15 +264,15 @@ def trade_pick(conn: object, group_1: object, group_2: object, pick_1: object, p
 
     for pick in (pick_1, pick_2):
         if not 1 <= pick <= num_groups * NUM_ROUNDS:
-            raise TradeError("Pick", pick, "does not exist")
+            raise TradeError(f"Pick {pick} does not exist")
 
         if conn.execute("SELECT round FROM picks WHERE pick_number = %s", (pick,)).fetchone() is not None:
-            raise TradeError("Pick", pick, "has already been used")
+            raise TradeError(f"Pick {pick} has already been used")
 
     if find_pick_owner(conn, pick_1, num_groups) != group_1:
-        raise TradeError("Group",group_1, "does not own pick", pick_1)
+        raise TradeError(f"Group {group_1} does not own pick {pick_1}")
     if find_pick_owner(conn, pick_2, num_groups) != group_2:
-        raise TradeError("Group",group_2, "does not own pick", pick_2)
+        raise TradeError(f"Group {group_2} does not own pick {pick_2}")
 
     if cash_1_to_2 >= 0:
         payer, amount = group_1, cash_1_to_2
@@ -279,7 +280,7 @@ def trade_pick(conn: object, group_1: object, group_2: object, pick_1: object, p
         payer, amount = group_2, -cash_1_to_2
 
     if load_group_data(conn, payer).remaining < amount:
-        raise TradeError("Payer", payer, "does not have enough money")
+        raise TradeError(f"Group {payer} does not have enough money")
 
     conn.execute("INSERT INTO trades (group_1, group_2, pick_1, pick_2, cash_1_to_2) "
                  "VALUES (%s, %s, %s, %s, %s)", (group_1, group_2, pick_1, pick_2, cash_1_to_2))

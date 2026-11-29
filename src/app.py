@@ -1,27 +1,3 @@
-"""
-Bare-minimum web server for the "import player's dataset" story.
-
-    python src/app.py        then open http://127.0.0.1:5001
-
-GET  /                  -> upload.html (drop a .csv/.xlsx file)
-POST /upload            -> runs processInput.process_file on it, answers with JSON
-
-
-Xavier can restyle upload.html or move the form into the real front end. The only
-necessity is: POST the file to /upload as form field "file", read back the JSON.
-"""
-
-# routes added for the draft board (the /api/draft ones send back the whole board as "draft")
-# GET  /draft                    the draft board (draft.html)
-# GET  /api/players              every player as name, position and team (no IDs) for the upload page
-# GET  /api/draft                the board: teams, picks, who's on the clock
-# POST /api/draft/new            {"group_names": [3 to 5 names], "salary_cap": 110000000}
-# POST /api/draft/pick           {"player_id": 13070} for whoever is on the clock
-# POST /api/draft/next           next turn (only after a pick)
-# POST /api/draft/undo           takes back the last pick (even if Next turn wasn't hit yit)
-# GET  /api/players/available    undrafted players with no names since it's a blind draft
-# picks show as "Pick locked in" until every team has picked that round (see hide_current_round)
-
 import os
 import tempfile
 from pathlib import Path
@@ -39,12 +15,14 @@ from draft import (
     PickAlreadyMadeError,
     PlayerAlreadyLockedError,
     PlayerNotFoundError,
+    TradeError,
     continue_turn,
     get_available_players,
     get_draft_data,
     make_pick,
     new_draft,
     set_up_draft,
+    trade_pick,
     undo
 )
 from processInput import SUPPORTED_EXTENSIONS, get_connection, loaded_players, process_file
@@ -54,9 +32,6 @@ HERE = Path(__file__).parent
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024  # 5 MB. Master.xlsx is about 90 KB.
 
-#
-
-
 @app.get("/")
 def upload_page():
     return send_from_directory(HERE, "upload.html")
@@ -65,7 +40,6 @@ def upload_page():
 @app.get("/draft")
 def draft_page():
     return send_from_directory(HERE, "draft.html")
-
 
 @app.post("/upload")
 def upload():
@@ -109,6 +83,7 @@ DRAFT_ERRORS = {
     NoSalaryError: 422,
     OverBudgetError: 422,
     ValueError: 400,
+    TradeError: 409
 }
 
 FRIENDLY = {
@@ -119,8 +94,7 @@ FRIENDLY = {
     OverBudgetError: "That player costs more than this team has left under the cap.",
 }
 
-
-# Justin's idea: don't show who got picked until every team has picked that round
+# Justin's fix: don't show who got picked until every team has picked that round
 # a pick shows once the draft is past that round, or once the draft is over
 # doing it here and not in the html so the names don't get sent to the browser early
 # (otherwise anyone could see them in the network tab, or on the projector/phones)
@@ -137,7 +111,7 @@ def hide_current_round(draft):
             pick["team"] = None
             pick["salary"] = None
             pick["player_id"] = None
-    draft["drafted"] = drafted  # for the "Round 1 is done, 3 players drafted" line
+    draft["drafted"] = drafted
     return draft
 
 
@@ -188,7 +162,6 @@ def draft_new():
 
     return draft_action(start)
 
-
 @app.post("/api/draft/pick")
 def draft_pick():
     body = request.get_json(silent=True) or {}
@@ -204,7 +177,6 @@ def draft_pick():
 
     return draft_action(pick)
 
-
 @app.post("/api/draft/next")
 def draft_next():
     def next_turn(conn):
@@ -218,6 +190,22 @@ def draft_undo():
             raise ValueError("There's no pick to undo.")
     return draft_action(undo_last)
 
+@app.post("/api/draft/trade")
+def draft_trade():
+    body = request.get_json(silent=True) or {}
+    try:
+        group_1 = int(body.get("group_1"))
+        group_2 = int(body.get("group_2"))
+        pick_1 = int(body.get("pick_1"))
+        pick_2 = int(body.get("pick_2"))
+        cash = int(body.get("cash_1_to_2") or 0)
+    except (TypeError, ValueError):
+        return jsonify(ok=False, message="Pick numbers and cash have to be whole numbers."), 400
+
+    def trade(conn):
+        trade_pick(conn, group_1, group_2, pick_1, pick_2, cash)
+
+    return draft_action(trade)
 
 @app.get("/api/players/available")
 def available_players():
@@ -233,11 +221,9 @@ def _count_players(conn):
         return 0
     return conn.execute("SELECT COUNT(*) FROM players").fetchone()[0]
 
-
 @app.errorhandler(413)
 def too_big(_error):
     return jsonify(ok=False, message="File is too big (5 MB max).", warnings=[]), 413
-
 
 if __name__ == "__main__":
     # Not Flask's default 5000: on newer Macs, AirPlay Receiver already listens on 5000.

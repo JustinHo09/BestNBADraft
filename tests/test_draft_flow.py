@@ -16,8 +16,7 @@ def client(monkeypatch, tmp_path):
     import psycopg
     monkeypatch.setenv("DATABASE_URL", TEST_DB)
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
-        conn.execute("DROP TABLE IF EXISTS picks, current_state, groups, stats, players CASCADE")
-    # 40 cheap players (IDs 1-40, $10 each) plus one with no salary (ID 99)
+        conn.execute("DROP TABLE IF EXISTS trades, picks, current_state, groups, stats, players CASCADE")
     rows = "\n".join(f"{i},Player {i},PG,{10}" for i in range(1, 41))
     players = tmp_path / "players.csv"
     players.write_text(f"ID,Player,Pos,Salary\n{rows}\n99,No Salary Guy,C,\n")
@@ -52,7 +51,7 @@ def test_pick_fills_the_grid_but_stays_hidden(client):
     # the spot on the board is filled but nobody can see who it is yet
     assert data["draft"]["picks"] == [{
         "round": 1, "seat": 1, "name": None, "position": None, "team": None,
-        "pick_number": 1, "player_id": None, "salary": None, "revealed": False,
+        "pick_number": 1, "player_id": None, "salary": None, "slot_seat": 1, "revealed": False,
     }]
     assert b"Player 7" not in res.data   # not anywhere in what gets sent to the browser
     assert data["draft"]["pick_made"] is True
@@ -118,11 +117,11 @@ def test_bad_picks_are_rejected_without_using_the_turn(client):
 
 
 def test_budget_counts_what_was_already_spent(client):
-    start(client, cap=15)                         # each team can afford exactly one $10 player
-    for pid in (1, 2, 3):                         # A, B, C each take one
+    start(client, cap=15)
+    for pid in (1, 2, 3):
         client.post("/api/draft/pick", json={"player_id": pid})
         client.post("/api/draft/next")
-    res = client.post("/api/draft/pick", json={"player_id": 4})  # A again, only $5 left
+    res = client.post("/api/draft/pick", json={"player_id": 4})
     assert res.status_code == 422 and "cap" in res.get_json()["message"]
 
 
@@ -176,7 +175,6 @@ def test_player_list_for_the_import_page(client, tmp_path):
     assert process_file(roster)["ok"]
     data = client.get("/api/players").get_json()
     assert data["total"] == 3
-    # sorted by last name, and no IDs (the ID is only for typing in a pick)
     assert data["players"] == [
         {"name": "Ray Allen", "position": "SG", "team": "SEA"},
         {"name": "Kevin Garnett", "position": "PF", "team": "MIN"},
@@ -189,12 +187,32 @@ def test_undo_takes_back_the_pick_before_next_turn(client):
     start(client)
     client.post("/api/draft/pick", json={"player_id": 1})
     client.post("/api/draft/next")
-    client.post("/api/draft/pick", json={"player_id": 2})   # B picks, Next turn not hit yet
+    client.post("/api/draft/pick", json={"player_id": 2})
     d = client.post("/api/draft/undo").get_json()["draft"]
-    assert d["pick_number"] == 2 and d["pick_made"] is False   # still B's turn
-    assert [p["pick_number"] for p in d["picks"]] == [1]        # A's pick is still there
+    assert d["pick_number"] == 2 and d["pick_made"] is False
+    assert [p["pick_number"] for p in d["picks"]] == [1]
 
 
 def test_undo_with_nothing_to_undo(client):
     start(client)
     assert client.post("/api/draft/undo").status_code == 400
+
+
+
+def test_trade_moves_the_pick_and_the_cash(client):
+    start(client)
+    res = client.post("/api/draft/trade", json={"group_1": 1, "group_2": 3, "pick_1": 1, "pick_2": 3, "cash_1_to_2": 50})
+    d = res.get_json()["draft"]
+    assert res.status_code == 200
+
+    # C owns pick 1 now, so C is on the clock
+    assert d["group_name"] == "C"
+    assert [g["money_left"] for g in d["groups"]] == [950, 1000, 1050]
+    assert len(d["trades"]) == 1
+
+
+def test_bad_trade_is_rejected(client):
+    start(client)
+    res = client.post("/api/draft/trade", json={"group_1": 1, "group_2": 3, "pick_1": 2, "pick_2": 3})
+    assert res.status_code == 409
+    assert res.get_json()["message"] == "Group 1 does not own pick 2"
