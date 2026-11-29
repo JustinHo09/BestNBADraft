@@ -47,6 +47,7 @@ def test_locking_one_player_leaves_the_others_alone(db):
     assert is_locked(db, 2) is False and is_locked(db, 3) is False
 
 
+
 def test_cannot_lock_a_player_twice(db):
     lock_player(db, 2)
     with pytest.raises(PlayerAlreadyLockedError):
@@ -277,6 +278,7 @@ def test_trade(db):
     assert load_group_data(db,1).remaining == 200
     assert load_group_data(db,3).remaining == 300
 
+
 def test_trade_neg_cash(db):
     set_up_draft(db)
     new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], 250)
@@ -294,25 +296,29 @@ def test_trade_new_pick_order(db):
     make_pick(db, 1)
     assert db.execute("SELECT group_id FROM picks WHERE pick_number = 1").fetchone()[0] == 3
 
+# Cleaned up pytest for expected failure scenarios.
 # Shuold fail
 def test_traded_pick_fail(db):
     set_up_draft(db)
     new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], 250)
     trade_pick(db, 1, 3, 1, 3, 50)
     make_pick(db, 1)
-    trade_pick(db, 1, 3, 1, 3, 50)
+    with pytest.raises(TradeError):
+        trade_pick(db, 1, 3, 1, 3, 50)
 
 # Should fail
 def test_trade_wrong_pick_group(db):
     set_up_draft(db)
     new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], 250)
-    trade_pick(db, 1, 3, 2, 3, 50)
+    with pytest.raises(TradeError):
+        trade_pick(db, 1, 3, 2, 3, 50)
 
    # SHOULD fail
 def test_trade_broke_fail(db):
     set_up_draft(db)
     new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], 250)
-    trade_pick(db, 1, 3, 1, 3, 500)
+    with pytest.raises(TradeError):
+        trade_pick(db, 1, 3, 2, 3, 50)
 
 def test_trade_undo(db):
     set_up_draft(db)

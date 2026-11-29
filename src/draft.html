@@ -54,6 +54,16 @@
 
     <table id="board"></table>
 
+    <h3>Trade picks</h3>
+    <form id="trade-form" autocomplete="off">
+      <select id="trade-team-1"></select> pick # <input id="trade-pick-1" type="number">
+      for <select id="trade-team-2"></select> pick # <input id="trade-pick-2" type="number">
+      cash from team 1 to team 2: <input id="trade-cash" type="number" value="0">
+      <button type="submit">Trade</button>
+    </form>
+    <p id="trade-msg" class="err"></p>
+    <ul id="trades"></ul>
+
     <h3>Available players</h3>
     <p>Names stay hidden until every team has picked that round. Click a row to fill in the ID.</p>
     <p>Filter: <input id="search" type="text" placeholder="ID or position"></p>
@@ -121,7 +131,7 @@ function show() {
   $("players-loaded").innerHTML = state.players_loaded
     ? state.players_loaded + " players loaded."
     : 'No players loaded yet. <a href="/">Import a player file</a> first.';
-  if (started) { showTurn(); showBoard(); }
+  if (started) { showTurn(); showBoard(); showTrades(); }
 }
 
 function showTurn() {
@@ -144,7 +154,8 @@ function showTurn() {
   }
   $("pick-form").hidden = $("next-btn").hidden = false;
 
-  const group = d.groups.find((g) => g.seat === d.seat);
+  const group = d.groups.find((g) => g.id === d.group_id);
+
   $("turn").textContent = "Round " + d.round + ", pick " + d.pick_number + ": " + d.group_name + "'s turn";
   $("money").textContent = money(group.money_left) + " left of " + money(group.salary_cap);
 
@@ -161,7 +172,7 @@ function showTurn() {
 function showBoard() {
   const d = state.draft;
   const picks = {};
-  for (const p of d.picks) picks[p.round + "-" + p.seat] = p;
+  for (const p of d.picks) picks[p.round + "-" + p.slot_seat] = p;
 
   let html = "<tr><th>Round</th>";
   for (const g of d.groups) html += `<th>${esc(g.name)}<br><span class="info">${money(g.money_left)} left</span></th>`;
@@ -171,14 +182,28 @@ function showBoard() {
     for (const g of d.groups) {
       const p = picks[r + "-" + g.seat];
       const now = !d.is_over && d.round === r && d.seat === g.seat;
-      html += `<td class="${now ? "now" : ""}">`;
+      // same snake order as seat_pick in draft.py
+      const num = (r - 1) * d.groups.length + (r % 2 ? g.seat : d.groups.length - g.seat + 1);
+      html += `<td class="${now ? "now" : ""}">#${num}<br>`;
       if (p && p.revealed) html += `<span class="name">${esc(p.name)}</span><br><span class="info">${esc(p.position)}, ${esc(teamName(p.team))}</span>`;
-      else if (p) html += `<span class="info">Pick locked in</span>`;  // picked, but the round isn't over yet
+      else if (p) html += `<span class="info">Pick locked in</span>`;
       html += "</td>";
     }
     html += "</tr>";
   }
   $("board").innerHTML = html;
+}
+function groupName(id) {
+  return state.draft.groups.find((g) => g.id === id).name;
+}
+
+function showTrades() {
+  const d = state.draft;
+  const options = d.groups.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join("");
+  $("trade-team-1").innerHTML = $("trade-team-2").innerHTML = options;
+  $("trade-form").hidden = d.is_over;
+  $("trades").innerHTML = d.trades.map((t) =>
+    `<li>${esc(groupName(t.group_1))} #${t.pick_1} for ${esc(groupName(t.group_2))} #${t.pick_2}, cash ${t.cash_1_to_2}</li>`).join("");
 }
 
 function showAvailable() {
@@ -256,6 +281,19 @@ $("undo-btn").onclick = async () =>{
   //makes sure the player goes back in the available list
   loadAvailable();
 }
+
+$("trade-form").onsubmit = async (e) => {
+  e.preventDefault();
+  $("trade-msg").textContent = "";
+  const data = await api("/api/draft/trade", {
+    group_1: $("trade-team-1").value, pick_1: $("trade-pick-1").value,
+    group_2: $("trade-team-2").value, pick_2: $("trade-pick-2").value,
+    cash_1_to_2: $("trade-cash").value,
+  });
+  if (!data.ok) { $("trade-msg").textContent = data.message; return; }
+  state.draft = data.draft;
+  show();
+};
 
 $("search").oninput = showAvailable;
 $("players").onclick = (e) => {
