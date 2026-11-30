@@ -20,6 +20,7 @@
   .err { color: #b00020; }
   #board td + td { min-width: 140px; height: 40px; }
   #list { max-height: 400px; overflow-y: auto; display: inline-block; }
+  #clock {font-size: 2em; font-weight: bold; margin: 0;}
 </style>
 </head>
 <body>
@@ -41,6 +42,8 @@
   <!-- the draft itself -->
   <div id="draft" hidden>
     <h2 id="turn"></h2>
+    <p id="clock">2:00</p>
+    <p><button id="clock-toggle" type="button">Start</button> <button id="clock-reset" type="button">Reset</button></p>
     <p id="round-done"></p>
     <p id="money"></p>
     <form id="pick-form" autocomplete="off">
@@ -74,7 +77,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let state = null;      // last thing /api/draft sent back
+let state = null;
 let available = [];
 let setupOpen = false;
 
@@ -182,7 +185,6 @@ function showBoard() {
     for (const g of d.groups) {
       const p = picks[r + "-" + g.seat];
       const now = !d.is_over && d.round === r && d.seat === g.seat;
-      // same snake order as seat_pick in draft.py
       const num = (r - 1) * d.groups.length + (r % 2 ? g.seat : d.groups.length - g.seat + 1);
       html += `<td class="${now ? "now" : ""}">#${num}<br>`;
       if (p && p.revealed) html += `<span class="name">${esc(p.name)}</span><br><span class="info">${esc(p.position)}, ${esc(teamName(p.team))}</span>`;
@@ -258,6 +260,9 @@ $("pick-form").onsubmit = async (e) => {
   $("player-id").value = "";
   state.draft = data.draft;
   show();
+
+  // so the timer stops once a pick has been made
+  clockCall("/timer/pause", "POST")
   loadAvailable();
   $("next-btn").focus();  // so hitting Enter again goes to the next turn
 };
@@ -268,6 +273,7 @@ $("next-btn").onclick = async () => {
   if (!data.ok) { $("pick-msg").textContent = data.message; return; }
   state.draft = data.draft;
   show();
+  restartClock();
   $("player-id").focus();
 };
 
@@ -278,7 +284,6 @@ $("undo-btn").onclick = async () =>{
   if (!data.ok) { $("pick-msg").textContent = data.message; return; }
   state.draft = data.draft;
   show();
-  //makes sure the player goes back in the available list
   loadAvailable();
 }
 
@@ -303,9 +308,46 @@ $("players").onclick = (e) => {
   $("player-id").focus();
 };
 
+// pick clock, timer.py keeps the time and the page counts down between button clicks
+let clock = { remaining: 120, running: false, finished: false, total: 120 };
+let clockSynced = Date.now();
+
+function showClock() {
+  // count down in the browser from the last server answer
+  let left = clock.remaining;
+  if (clock.running) left = Math.max(0, left - Math.floor((Date.now() - clockSynced) / 1000));
+  const done = clock.finished || left === 0;
+  $("clock").textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  $("clock").classList.toggle("err", done);
+  $("clock-toggle").textContent = clock.running && !done ? "Pause" : "Start";
+  $("clock-toggle").disabled = done;
+}
+
+async function clockCall(path, method) {
+  try {
+    const res = await fetch(path, { method });
+    clock = await res.json();
+    clockSynced = Date.now();
+  } catch (err) {
+    return;
+  }
+  showClock();
+}
+
+// a new turn gets a full clock
+async function restartClock() {
+  await clockCall("/timer/reset", "POST");
+  await clockCall("/timer/start", "POST");
+}
+
+$("clock-toggle").onclick = () => clockCall(clock.running ? "/timer/pause" : "/timer/start", "POST");
+$("clock-reset").onclick = () => clockCall("/timer/reset", "POST");
+
 // start
 teamInputs(["Team 1", "Team 2", "Team 3"]);
 refresh().then(loadAvailable);
+clockCall("/timer/state", "GET");
+setInterval(showClock, 250);
 </script>
 </body>
 </html>
