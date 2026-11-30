@@ -22,7 +22,7 @@ from draft import (
     make_pick,
     new_draft,
     set_up_draft,
-    trade_pick,
+    trade_players,
     undo
 )
 from processInput import SUPPORTED_EXTENSIONS, get_connection, loaded_players, process_file
@@ -177,16 +177,13 @@ def draft_undo():
 def draft_trade():
     body = request.get_json(silent=True) or {}
     try:
-        group_1 = int(body.get("group_1"))
-        group_2 = int(body.get("group_2"))
-        pick_1 = int(body.get("pick_1"))
-        pick_2 = int(body.get("pick_2"))
-        cash = int(body.get("cash_1_to_2") or 0)
+        player_1 = int(body.get("player_1"))
+        player_2 = int(body.get("player_2"))
     except (TypeError, ValueError):
-        return jsonify(ok=False, message="Pick numbers and cash have to be whole numbers."), 400
+        return jsonify(ok=False, message="Enter two player IDs (numbers only)."), 400
 
     def trade(conn):
-        trade_pick(conn, group_1, group_2, pick_1, pick_2, cash)
+        trade_players(conn, player_1, player_2)
 
     return draft_action(trade)
 

@@ -131,7 +131,7 @@ def current_pick(conn):
         raise GameOverError
 
     current_seat, current_round = seat_pick(current_pick, num_groups)
-    current_group = find_pick_owner(conn, current_pick, num_groups)
+    current_group = conn.execute("SELECT id FROM groups WHERE seat = %s", (current_seat,)).fetchone()[0]
     return {"pick_number": current_pick,"round": current_round,"group": current_group}
 
 def continue_turn(conn):
@@ -235,52 +235,42 @@ def undo(conn):
     if player is None:
         return False
 
+    # a traded pick now holds the other team's player, so undoing it would mess up both teams
+    if conn.execute("SELECT 1 FROM trades WHERE pick_1 = %s OR pick_2 = %s", (last_turn, last_turn)).fetchone():
+        raise TradeError(f"Pick {last_turn} was part of a trade, so it can't be undone.")
+
     conn.execute("DELETE FROM picks WHERE pick_number = %s", (last_turn,))
     conn.execute("UPDATE players set selected = false WHERE id = %s", (player[0],))
     conn.execute("UPDATE current_state set current_pick =%s", (last_turn,))
 
     return True
 
-def find_pick_owner(conn, pick_number, num_groups):
-    trade = conn.execute("SELECT group_1, group_2, pick_1 FROM trades "
-                         "WHERE pick_1 = %s OR pick_2 = %s "
-                         "ORDER BY id DESC LIMIT 1", (pick_number, pick_number)).fetchone()
-    if trade is not None:
-        if trade[2] == pick_number:
-            return trade[1]
-        return trade[0]
-    seat, round = seat_pick(pick_number, num_groups)
-    return conn.execute("SELECT id from groups WHERE seat =%s", (seat,)).fetchone()[0]
+# swaps two drafted players between their teams
+def trade_players(conn, player_1, player_2):
+    pick_1 = conn.execute("SELECT pick_number, round, group_id FROM picks WHERE player_id = %s", (player_1,)).fetchone()
+    pick_2 = conn.execute("SELECT pick_number, round, group_id FROM picks WHERE player_id = %s", (player_2,)).fetchone()
+    if pick_1 is None:
+        raise TradeError(f"Player {player_1} isn't on a team yet")
+    if pick_2 is None:
+        raise TradeError(f"Player {player_2} isn't on a team yet")
+    if pick_1[2] == pick_2[2]:
+        raise TradeError("Both players are on the same team")
 
-# neg cash means 2 owes 1 that much money in the trade
-def trade_pick(conn: object, group_1: object, group_2: object, pick_1: object, pick_2: object, cash_1_to_2: object) -> None:
-    if group_1 == group_2:
-        raise TradeError("Group can't trade with itself")
+    # each team swaps one salary for the other, so neither can end up over its cap
+    salary_1 = get_player_salary(conn, player_1)
+    salary_2 = get_player_salary(conn, player_2)
+    team_1 = load_group_data(conn, pick_1[2])
+    team_2 = load_group_data(conn, pick_2[2])
+    if salary_2 - salary_1 > team_1.remaining:
+        raise TradeError(f"{team_1.name} doesn't have the cap space for that trade")
+    if salary_1 - salary_2 > team_2.remaining:
+        raise TradeError(f"{team_2.name} doesn't have the cap space for that trade")
 
-    num_groups = conn.execute("SELECT COUNT(*) FROM groups").fetchone()[0]
-    groups = conn.execute("SELECT COUNT(*) FROM groups WHERE id IN (%s, %s)", (group_1, group_2)).fetchone()[0]
-    if groups != 2:
-        raise TradeError("Both groups need to exist")
+    # player_id has to be unique in picks, so take both rows out and put them back swapped
+    conn.execute("DELETE FROM picks WHERE pick_number IN (%s, %s)", (pick_1[0], pick_2[0]))
 
-    for pick in (pick_1, pick_2):
-        if not 1 <= pick <= num_groups * NUM_ROUNDS:
-            raise TradeError(f"Pick {pick} does not exist")
+    conn.execute("INSERT INTO picks VALUES (%s, %s, %s, %s), (%s, %s, %s, %s)",
+                 (pick_1[0], pick_1[1], pick_1[2], player_2, pick_2[0], pick_2[1], pick_2[2], player_1))
 
-        if conn.execute("SELECT round FROM picks WHERE pick_number = %s", (pick,)).fetchone() is not None:
-            raise TradeError(f"Pick {pick} has already been used")
-
-    if find_pick_owner(conn, pick_1, num_groups) != group_1:
-        raise TradeError(f"Group {group_1} does not own pick {pick_1}")
-    if find_pick_owner(conn, pick_2, num_groups) != group_2:
-        raise TradeError(f"Group {group_2} does not own pick {pick_2}")
-
-    if cash_1_to_2 >= 0:
-        payer, amount = group_1, cash_1_to_2
-    else:
-        payer, amount = group_2, -cash_1_to_2
-
-    if load_group_data(conn, payer).remaining < amount:
-        raise TradeError(f"Group {payer} does not have enough money")
-
-    conn.execute("INSERT INTO trades (group_1, group_2, pick_1, pick_2, cash_1_to_2) "
-                 "VALUES (%s, %s, %s, %s, %s)", (group_1, group_2, pick_1, pick_2, cash_1_to_2))
+    conn.execute("INSERT INTO trades (group_1, group_2, pick_1, pick_2) VALUES (%s, %s, %s, %s)",
+                 (pick_1[2], pick_2[2], pick_1[0], pick_2[0]))

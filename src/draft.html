@@ -57,11 +57,9 @@
 
     <table id="board"></table>
 
-    <h3>Trade picks</h3>
+        <h3>Trade players</h3>
     <form id="trade-form" autocomplete="off">
-      <select id="trade-team-1"></select> pick # <input id="trade-pick-1" type="number">
-      for <select id="trade-team-2"></select> pick # <input id="trade-pick-2" type="number">
-      cash from team 1 to team 2: <input id="trade-cash" type="number" value="0">
+      Player ID <input id="trade-player-1" type="number"> for player ID <input id="trade-player-2" type="number">
       <button type="submit">Trade</button>
     </form>
     <p id="trade-msg" class="err"></p>
@@ -200,11 +198,8 @@ function groupName(id) {
 
 function showTrades() {
   const d = state.draft;
-  const options = d.groups.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join("");
-  $("trade-team-1").innerHTML = $("trade-team-2").innerHTML = options;
-  $("trade-form").hidden = d.is_over;
   $("trades").innerHTML = d.trades.map((t) =>
-    `<li>${esc(groupName(t.group_1))} #${t.pick_1} for ${esc(groupName(t.group_2))} #${t.pick_2}, cash ${t.cash_1_to_2}</li>`).join("");
+    `<li>${esc(groupName(t.group_1))} #${t.pick_1} and ${esc(groupName(t.group_2))} #${t.pick_2} swapped players</li>`).join("");
 }
 
 function showAvailable() {
@@ -290,11 +285,11 @@ $("trade-form").onsubmit = async (e) => {
   e.preventDefault();
   $("trade-msg").textContent = "";
   const data = await api("/api/draft/trade", {
-    group_1: $("trade-team-1").value, pick_1: $("trade-pick-1").value,
-    group_2: $("trade-team-2").value, pick_2: $("trade-pick-2").value,
-    cash_1_to_2: $("trade-cash").value,
+    player_1: $("trade-player-1").value,
+    player_2: $("trade-player-2").value,
   });
   if (!data.ok) { $("trade-msg").textContent = data.message; return; }
+  $("trade-player-1").value = $("trade-player-2").value = "";
   state.draft = data.draft;
   show();
 };

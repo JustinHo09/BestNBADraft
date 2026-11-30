@@ -11,8 +11,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from draft import NoPickError, OverBudgetError, PickAlreadyMadeError, PlayerAlreadyLockedError, PlayerNotFoundError, \
     is_locked, lock_player, seat_pick, na, set_up_draft, new_draft, current_pick, make_pick, undo, continue_turn, \
-    get_draft_data, trade_pick, find_pick_owner, TradeError  # noqa: E402
-from processInput import process_file  # noqa: E402
+    get_draft_data, trade_players, TradeError
+from processInput import process_file
 from group import load_group_data
 
 TEST_DB = os.environ.get("TEST_DATABASE_URL")
@@ -269,66 +269,49 @@ def test_draft_data_final(db):
     data = get_draft_data(db)
     assert data["seat"] is None
 
-def test_trade(db):
+# round 1 with 3 teams: team 1 drafts player 1 ($100), team 2 drafts player 2 ($200)
+def draft_two_players(db, cap=250):
     set_up_draft(db)
-    new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], 250)
-    trade_pick(db, 1, 3, 1, 3, 50)
-    assert find_pick_owner(db,1,3) == 3
-    assert find_pick_owner(db, 3, 3) == 1
-    assert load_group_data(db,1).remaining == 200
-    assert load_group_data(db,3).remaining == 300
-
-
-def test_trade_neg_cash(db):
-    set_up_draft(db)
-    new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], 250)
-    trade_pick(db, 1,3,1,3,-50)
-    assert find_pick_owner(db, 1, 3) == 3
-    assert find_pick_owner(db, 3, 3) == 1
-    assert load_group_data(db, 1).remaining == 300
-    assert load_group_data(db, 3).remaining == 200
-
-def test_trade_new_pick_order(db):
-    set_up_draft(db)
-    new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], 250)
-    trade_pick(db, 1, 3, 1, 3, 50)
-    assert current_pick(db)["group"] == 3
-    make_pick(db, 1)
-    assert db.execute("SELECT group_id FROM picks WHERE pick_number = 1").fetchone()[0] == 3
-
-# Cleaned up pytest for expected failure scenarios.
-# Shuold fail
-def test_traded_pick_fail(db):
-    set_up_draft(db)
-    new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], 250)
-    trade_pick(db, 1, 3, 1, 3, 50)
-    make_pick(db, 1)
-    with pytest.raises(TradeError):
-        trade_pick(db, 1, 3, 1, 3, 50)
-
-# Should fail
-def test_trade_wrong_pick_group(db):
-    set_up_draft(db)
-    new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], 250)
-    with pytest.raises(TradeError):
-        trade_pick(db, 1, 3, 2, 3, 50)
-
-   # SHOULD fail
-def test_trade_broke_fail(db):
-    set_up_draft(db)
-    new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], 250)
-    with pytest.raises(TradeError):
-        trade_pick(db, 1, 3, 2, 3, 50)
-
-def test_trade_undo(db):
-    set_up_draft(db)
-    new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], 250)
-    trade_pick(db, 1, 3, 1, 3, 50)
+    new_draft(db, ["Jean Grey", "Archie Grey", "Gris"], cap)
     make_pick(db, 1)
     continue_turn(db)
-    undo(db)
-    assert db.execute("SELECT COUNT(*) FROM picks").fetchone()[0] == 0
+    make_pick(db, 2)
+    continue_turn(db)
+
+
+def test_trade_swaps_the_players(db):
+    draft_two_players(db)
+    trade_players(db, 1, 2)
+    assert db.execute("SELECT group_id, player_id FROM picks ORDER BY pick_number").fetchall() == [(1, 2), (2, 1)]
+    assert load_group_data(db, 1).remaining == 50
+    assert load_group_data(db, 2).remaining == 150
     assert db.execute("SELECT COUNT(*) FROM trades").fetchone()[0] == 1
 
 
+def test_trade_keeps_the_turn_order(db):
+    draft_two_players(db)
+    trade_players(db, 1, 2)
+    assert current_pick(db)["group"] == 3
 
+
+def test_trade_needs_two_drafted_players_on_different_teams(db):
+    draft_two_players(db)
+    with pytest.raises(TradeError):
+        trade_players(db, 1, 3)
+    with pytest.raises(TradeError):
+        trade_players(db, 1, 1)
+
+
+def test_trade_over_the_cap_fails(db):
+    draft_two_players(db, cap=200)
+    db.execute("UPDATE groups SET salary_cap = 150 WHERE id = 1")
+    with pytest.raises(TradeError):
+        trade_players(db, 1, 2)
+
+
+def test_traded_pick_cant_be_undone(db):
+    draft_two_players(db)
+    trade_players(db, 1, 2)
+    with pytest.raises(TradeError):
+        undo(db)
+    assert db.execute("SELECT COUNT(*) FROM picks").fetchone()[0] == 2

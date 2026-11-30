@@ -185,20 +185,22 @@ def test_undo_with_nothing_to_undo(client):
     start(client)
     assert client.post("/api/draft/undo").status_code == 400
 
-def test_trade_moves_the_pick_and_the_cash(client):
+
+def test_trade_swaps_players_on_the_board(client):
     start(client)
-    res = client.post("/api/draft/trade",
-                      json={"group_1": 1, "group_2": 3, "pick_1": 1, "pick_2": 3, "cash_1_to_2": 50})
+    client.post("/api/draft/pick", json={"player_id": 7})    # team A
+    client.post("/api/draft/next")
+    client.post("/api/draft/pick", json={"player_id": 8})    # team B
+    res = client.post("/api/draft/trade", json={"player_1": 7, "player_2": 8})
     d = res.get_json()["draft"]
     assert res.status_code == 200
-
-    # C owns pick 1 now, so C is on the clock
-    assert d["group_name"] == "C"
-    assert [g["money_left"] for g in d["groups"]] == [950, 1000, 1050]
+    assert [p["player_id"] for p in d["picks"]] == [8, 7]   # A's spot now has 8, B's spot has 7
     assert len(d["trades"]) == 1
+
 
 def test_bad_trade_is_rejected(client):
     start(client)
-    res = client.post("/api/draft/trade", json={"group_1": 1, "group_2": 3, "pick_1": 2, "pick_2": 3})
+    client.post("/api/draft/pick", json={"player_id": 7})
+    res = client.post("/api/draft/trade", json={"player_1": 7, "player_2": 9})
     assert res.status_code == 409
-    assert res.get_json()["message"] == "Group 1 does not own pick 2"
+    assert res.get_json()["message"] == "Player 9 isn't on a team yet"
