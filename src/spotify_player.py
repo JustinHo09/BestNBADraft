@@ -17,7 +17,7 @@ HERE = Path(__file__).parent
 
 CLIENT_ID = os.environ.get("SPOTIFY_CLIENT_ID")
 CLIENT_SECRET = os.environ.get("SPOTIFY_CLIENT_SECRET") # Must match a Redirect URI saved in your Spotify dashboard EXACTLY.
-REDIRECT_URI = os.environ.get("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:5001/auth/callback")
+REDIRECT_URI = os.environ.get("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:5001/auth/callback") # potential issue might need to open http://127.0.0.1:5001/, using 127.0.0.1 rather than localhost so the Spotify login works.
 
 SCOPE = "streaming user-read-email user-read-private"
 
