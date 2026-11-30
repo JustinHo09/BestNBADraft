@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draft room</title>
+<style>
+  :root {
+    --bg: #eef2f9;
+    --surface: #ffffff;
+    --text: #0f1b3d;
+    --muted: #51607f;
+    --accent: #1b3f95;          /* blue */
+    --accent-text: #ffffff;
+    --border: #c5d0e6;
+    --hover: #e3ebfa;
+    --alert: #c8102e;           /* red */
+    --alert-hover: #fdecef;
+    --ok: #11692f;
+    --green: #7be0a3;           /* light green: Start + Spotify buttons */
+    --green-hover: #66d492;
+    --green-text: #07351d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  [hidden] { display: none !important; }
+
+  /* Page background image */
+  #bg-image {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: url("/static/reef.png") center / cover no-repeat;
+  }
+
+  header { max-width: 1100px; margin: 0 auto; padding: 24px 20px 4px; }
+  h1 {
+    display: inline-block;
+    font-size: 1.6rem;
+    margin: 0;
+    letter-spacing: -0.01em;
+    padding: 6px 14px;
+    border-radius: 10px;
+    border-left: 6px solid var(--alert);
+    border-bottom: 3px solid var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(6px);
+  }
+
+  .layout {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 16px 20px 40px;
+    display: grid;
+    gap: 20px;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-areas:
+      "players timer"
+      "players music";
+    align-items: start;
+  }
+  #players-card { grid-area: players; }
+  #timer-card   { grid-area: timer; }
+  #music-card   { grid-area: music; }
+  @media (max-width: 860px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "timer" "players" "music";
+    }
+  }
+
+  .card {
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--border);
+    border-top: 5px solid var(--accent);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  #timer-card { border-top-color: var(--alert); }
+  .card h2 { font-size: 1rem; margin: 0 0 14px; color: var(--alert); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+
+  button, .btn {
+    font: inherit;
+    font-weight: 600;
+    padding: 10px 16px;
+    min-width: 84px;
+    border-radius: 8px;
+    border: 1px solid var(--accent);
+    background: transparent;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+    text-align: center;
+  }
+  button:hover:not(:disabled), .btn:hover { background: var(--hover); }
+
+  /* Light green: Start/Pause/Resume, Spotify login, Spotify play/pause */
+  button.primary, .btn.primary {
+    background: var(--green);
+    border-color: var(--green);
+    color: var(--green-text);
+  }
+  button.primary:hover:not(:disabled), .btn.primary:hover {
+    background: var(--green-hover);
+    border-color: var(--green-hover);
+  }
+
+  /* Reset is red */
+  #timer-reset { border-color: var(--alert); color: var(--alert); }
+  #timer-reset:hover:not(:disabled) { background: var(--alert-hover); }
+
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button:focus-visible, .btn:focus-visible, #drop:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- Players: upload + table ---------- */
+  #drop {
+    border: 2px dashed var(--accent);
+    border-radius: 10px;
+    padding: 28px 16px;
+    text-align: center;
+    cursor: pointer;
+    color: var(--muted);
+  }
+  #drop.hover { background: var(--hover); border-color: var(--alert); }
+  #result { margin: 12px 0 0; white-space: pre-wrap; min-height: 1.4em; }
+  #result.ok { color: var(--ok); }
+  #result.err { color: var(--alert); }
+
+  .table-head { display: flex; justify-content: space-between; align-items: baseline; margin: 24px 0 8px; gap: 12px; flex-wrap: wrap; }
+  .table-head h3 { margin: 0; font-size: 1.05rem; color: var(--accent); }
+  #players-meta { color: var(--muted); font-size: 0.9rem; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+  th, td { padding: 9px 12px; text-align: left; white-space: nowrap; }
+  th { font-size: 0.8rem; color: var(--accent-text); background: var(--accent); text-transform: uppercase; letter-spacing: 0.05em; }
+  tbody tr + tr td { border-top: 1px solid var(--border); }
+  tbody tr:nth-child(even) td { background: #f5f8fd; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  th.num { text-align: right; }
+  #players-empty { color: var(--muted); padding: 18px 12px; margin: 0; }
+
+  /* ---------- Timer ---------- */
+  #timer-card { text-align: center; }
+  #timer-display {
+    font-size: clamp(3.5rem, 12vw, 5rem);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    margin: 4px 0 6px;
+    color: var(--accent);
+  }
+  #timer-display.finished { color: var(--alert); }
+  #timer-status { color: var(--muted); min-height: 1.4em; margin: 0 0 16px; }
+  .timer-buttons { display: flex; gap: 10px; justify-content: center; }
+
+  /* ---------- Spotify ---------- */
+  #sp-login p { margin: 0 0 14px; color: var(--muted); }
+  .now-playing { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
+  #sp-cover { width: 72px; height: 72px; border-radius: 8px; object-fit: cover; background: var(--border); flex: none; }
+  .now-playing-text { min-width: 0; }
+  #sp-track { margin: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sp-artist { margin: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sp-status { color: var(--muted); font-size: 0.9rem; min-height: 2.6em; margin: 0 0 12px; }
+  #sp-status.error { color: var(--alert); }
+  .sp-controls { display: flex; gap: 8px; }
+  .sp-controls button { flex: 1; min-width: 0; padding: 10px 8px; }
+</style>
+</head>
+<body>
+<div id="bg-image" aria-hidden="true"></div>
+
+<header>
+  <h1>Best BNA Draft</h1>
+</header>
+
+<div class="layout">
+
+  <!-- ===== Players: import a file and see what was loaded ===== -->
+  <section class="card" id="players-card" aria-labelledby="players-title">
+    <h2 id="players-title">Players</h2>
+
+    <div id="drop" role="button" tabindex="0">Drop a .csv or .xlsx file here, or click to choose one</div>
+    <input id="picker" type="file" accept=".csv,.xlsx" hidden>
+    <p id="result" role="status"></p>
+
+    <div class="table-head">
+      <h3>Imported players</h3>
+      <span id="players-meta"></span>
+    </div>
+    <div class="table-wrap">
+      <table id="players-table" hidden>
+        <thead>
+          <tr>
+            <th scope="col">ID</th>
+            <th scope="col">Name</th>
+            <th scope="col">Team</th>
+            <th scope="col">Position</th>
+            <th scope="col" class="num">Salary</th>
+          </tr>
+        </thead>
+        <tbody id="players-body"></tbody>
+      </table>
+      <p id="players-empty">Loading players…</p>
+    </div>
+  </section>
+
+  <!-- ===== Timer ===== -->
+  <section class="card" id="timer-card" aria-labelledby="timer-title">
+    <h2 id="timer-title">Pick clock</h2>
+    <p id="timer-display" role="timer" aria-live="off">02:00</p>
+    <p id="timer-status" aria-live="polite">Ready</p>
+    <div class="timer-buttons">
+      <button id="timer-toggle" class="primary">Start</button>
+      <button id="timer-reset">Reset</button>
+    </div>
+  </section>
+
+  <!-- ===== Spotify ===== -->
+  <section class="card" id="music-card" aria-labelledby="music-title">
+    <h2 id="music-title">Music</h2>
+
+    <div id="sp-login" hidden>
+      <p id="sp-login-message">Log in with a Spotify Premium account to play music here.</p>
+      <a class="btn primary" href="/auth/login">Log in with Spotify</a>
+    </div>
+
+    <div id="sp-player" hidden>
+      <div class="now-playing">
+        <img id="sp-cover" alt="" hidden>
+        <div class="now-playing-text">
+          <p id="sp-track">Nothing playing</p>
+          <p id="sp-artist"></p>
+        </div>
+      </div>
+      <p id="sp-status" role="status">Connecting to Spotify…</p>
+      <div class="sp-controls">
+        <button id="sp-prev" disabled aria-label="Previous track">Previous</button>
+        <button id="sp-toggle" class="primary" disabled>Play</button>
+        <button id="sp-next" disabled aria-label="Next track">Next</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+/* ======================= Players: upload + table ======================= */
+(() => {
+  const drop = document.getElementById("drop");
+  const picker = document.getElementById("picker");
+  const result = document.getElementById("result");
+  const table = document.getElementById("players-table");
+  const body = document.getElementById("players-body");
+  const empty = document.getElementById("players-empty");
+  const meta = document.getElementById("players-meta");
+
+  drop.addEventListener("click", () => picker.click());
+  drop.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); picker.click(); }
+  });
+  picker.addEventListener("change", () => upload(picker.files[0]));
+
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("hover"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("hover"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("hover");
+    upload(e.dataTransfer.files[0]);
+  });
+
+  async function upload(file) {
+    if (!file) return;
+    if (!/\.(csv|xlsx)$/i.test(file.name)) {
+      show(false, "Must be a .csv or .xlsx file.", []);
+      return;
+    }
+    show(null, "Uploading " + file.name + "…", []);
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const res = await fetch("/upload", { method: "POST", body: form });
+      const data = await res.json();
+      show(data.ok, data.message, data.warnings || []);
+      if (data.ok) loadPlayers();   // show the newly imported players
+    } catch (err) {
+      show(false, "Couldn’t reach the server.", []);
+    }
+    picker.value = "";   // lets you pick the same file again
+  }
+
+  function show(ok, message, warnings) {
+    result.className = ok === true ? "ok" : ok === false ? "err" : "";
+    result.textContent = message + warnings.map((w) => "\n- " + w).join("");
+  }
+
+  function addCell(row, text, isNumber) {
+    const td = document.createElement("td");
+    td.textContent = text == null ? "" : String(text);   // textContent, never innerHTML: file data is untrusted
+    if (isNumber) td.className = "num";
+    row.appendChild(td);
+  }
+
+  async function loadPlayers() {
+    try {
+      const res = await fetch("/players");
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.message || "no data");
+
+      body.replaceChildren();
+      for (const p of data.first_10) {
+        const row = document.createElement("tr");
+        addCell(row, p.id);
+        addCell(row, p.name);
+        addCell(row, p.team);
+        addCell(row, p.position);
+        addCell(row, p.salary, true);
+        body.appendChild(row);
+      }
+
+      const hasRows = data.first_10.length > 0;
+      table.hidden = !hasRows;
+      empty.hidden = hasRows;
+      empty.textContent = "No players imported yet.";
+      meta.textContent = hasRows
+        ? "Showing " + data.first_10.length + " of " + data.total_players
+        : "";
+    } catch (err) {
+      // Usually just means nothing has been imported yet (the tables don’t exist).
+      table.hidden = true;
+      empty.hidden = false;
+      empty.textContent = "No players to show yet. Import a file above.";
+      meta.textContent = "";
+    }
+  }
+
+  loadPlayers();
+})();
+
+
+/* ================================ Timer ================================ */
+(() => {
+  const display = document.getElementById("timer-display");
+  const statusText = document.getElementById("timer-status");
+  const toggleBtn = document.getElementById("timer-toggle");
+  const resetBtn = document.getElementById("timer-reset");
+
+  let state = { remaining: 120, running: false, finished: false, total: 120 };
+  let lastSync = Date.now();   // when we last heard from the server
+
+  function format(seconds) {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  }
+
+  function render() {
+    // Between server updates, count down locally so the display stays smooth.
+    let shown = state.remaining;
+    if (state.running) {
+      shown = Math.max(0, state.remaining - Math.floor((Date.now() - lastSync) / 1000));
+    }
+    display.textContent = format(shown);
+    display.classList.toggle("finished", state.finished);
+
+    if (state.finished) {
+      statusText.textContent = "Time is up";
+      toggleBtn.textContent = "Start";
+      toggleBtn.disabled = true;
+    } else if (state.running) {
+      statusText.textContent = "Running";
+      toggleBtn.textContent = "Pause";
+      toggleBtn.disabled = false;
+    } else if (state.remaining < state.total) {
+      statusText.textContent = "Paused";
+      toggleBtn.textContent = "Resume";
+      toggleBtn.disabled = false;
+    } else {
+      statusText.textContent = "Ready";
+      toggleBtn.textContent = "Start";
+      toggleBtn.disabled = false;
+    }
+  }
+
+  async function call(path, method) {
+    try {
+      const res = await fetch(path, { method });
+      state = await res.json();
+      lastSync = Date.now();
+    } catch (err) {
+      statusText.textContent = "Can’t reach the server";
+      return;
+    }
+    render();
+  }
+
+  toggleBtn.addEventListener("click", () => {
+    call(state.running ? "/timer/pause" : "/timer/start", "POST");
+  });
+  resetBtn.addEventListener("click", () => call("/timer/reset", "POST"));
+
+  setInterval(() => call("/timer/state", "GET"), 2000);   // keeps several browsers in agreement
+  setInterval(render, 250);                               // smooth redraw between syncs
+  call("/timer/state", "GET");
+})();
+
+
+/* ============================ Spotify player ============================ */
+(() => {
+  const PLAYER_NAME = "Draft Player";
+
+  const loginSection = document.getElementById("sp-login");
+  const playerSection = document.getElementById("sp-player");
+  const statusEl = document.getElementById("sp-status");
+  const coverEl = document.getElementById("sp-cover");
+  const trackEl = document.getElementById("sp-track");
+  const artistEl = document.getElementById("sp-artist");
+  const prevBtn = document.getElementById("sp-prev");
+  const toggleBtn = document.getElementById("sp-toggle");
+  const nextBtn = document.getElementById("sp-next");
+  const controls = [prevBtn, toggleBtn, nextBtn];
+
+  function setStatus(message, isError = false) {
+    statusEl.textContent = message;
+    statusEl.classList.toggle("error", isError);
+  }
+
+  // Ask our Flask server for a token. The SDK calls this whenever it needs one,
+  // so an expiring token is refreshed automatically by the server.
+  async function fetchToken() {
+    const res = await fetch("/auth/token");
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.access_token;
+  }
+
+  function startPlayer() {
+    // The SDK looks for this exact global name once its script has loaded.
+    window.onSpotifyWebPlaybackSDKReady = () => {
+      const player = new Spotify.Player({
+        name: PLAYER_NAME,
+        getOAuthToken: async (callback) => {
+          const token = await fetchToken();
+          if (token) callback(token);
+          else window.location.href = "/auth/login";
+        },
+        volume: 0.5,
+      });
+
+      player.addListener("ready", () => {
+        setStatus("Connected. Open Spotify, click the Devices button, and choose “" + PLAYER_NAME + "”.");
+        controls.forEach((b) => (b.disabled = false));
+      });
+
+      player.addListener("not_ready", () => {
+        setStatus("Lost connection to Spotify. Reload the page to reconnect.", true);
+        controls.forEach((b) => (b.disabled = true));
+      });
+
+      player.addListener("player_state_changed", (state) => {
+        if (!state) return;   // playback was moved to another device
+        const track = state.track_window.current_track;
+        trackEl.textContent = track.name;
+        artistEl.textContent = track.artists.map((a) => a.name).join(", ");
+        const image = track.album.images[0];
+        coverEl.hidden = !image;
+        if (image) coverEl.src = image.url;
+        toggleBtn.textContent = state.paused ? "Play" : "Pause";
+        setStatus(state.paused ? "Paused" : "Playing");
+      });
+
+      player.addListener("initialization_error", ({ message }) =>
+        setStatus("This browser can’t play Spotify audio: " + message, true));
+      player.addListener("authentication_error", () => {
+        setStatus("Spotify login expired. Redirecting to log in…", true);
+        window.location.href = "/auth/login";
+      });
+      player.addListener("account_error", () =>
+        setStatus("Spotify Premium is required to play music in the browser.", true));
+      player.addListener("playback_error", ({ message }) =>
+        setStatus("Playback error: " + message, true));
+
+      prevBtn.addEventListener("click", () => player.previousTrack());
+      toggleBtn.addEventListener("click", () => player.togglePlay());
+      nextBtn.addEventListener("click", () => player.nextTrack());
+
+      player.connect();
+    };
+
+    const script = document.createElement("script");
+    script.src = "https://sdk.scdn.co/spotify-player.js";
+    script.async = true;
+    document.body.appendChild(script);
+  }
+
+  async function init() {
+    let token = null;
+    try {
+      token = await fetchToken();
+    } catch (err) {
+      document.getElementById("sp-login-message").textContent = "Can’t reach the server.";
+    }
+    if (token) {
+      playerSection.hidden = false;
+      startPlayer();
+    } else {
+      loginSection.hidden = false;
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
