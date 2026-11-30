@@ -33,8 +33,8 @@ def start(client, names=("A", "B", "C"), cap=1000):
 
 
 def test_pages_load(client):
-    assert b'id="board"' in client.get("/draft").data   # draft board
-    assert b'id="drop"' in client.get("/").data          # upload page stays at / like before
+    assert b'id="board"' in client.get("/draft").data  # draft board
+    assert b'id="drop"' in client.get("/").data  # upload page stays at / like before
 
 
 def test_state_before_any_draft(client):
@@ -42,50 +42,38 @@ def test_state_before_any_draft(client):
     assert data["ok"] and data["started"] is False and data["players_loaded"] == 41
 
 
-def test_pick_fills_the_grid_but_stays_hidden(client):
+def test_pick_shows_on_the_grid_right_away(client):
     start(client)
     res = client.post("/api/draft/pick", json={"player_id": 7})
     data = res.get_json()
     assert res.status_code == 200
     assert data["pick"] == {"pick_number": 1, "round": 1}
-    # the spot on the board is filled but nobody can see who it is yet
-    assert data["draft"]["picks"] == [{
-        "round": 1, "seat": 1, "name": None, "position": None, "team": None,
-        "pick_number": 1, "player_id": None, "salary": None, "slot_seat": 1, "revealed": False,
-    }]
-    assert b"Player 7" not in res.data   # not anywhere in what gets sent to the browser
+    pick = data["draft"]["picks"][0]
+    assert pick["name"] == "Player 7"
+    assert pick["player_id"] == 7
+    assert pick["position"] == "PG"
     assert data["draft"]["pick_made"] is True
     assert data["draft"]["groups"][0]["money_left"] == 990
 
 
-def test_names_show_once_every_team_has_picked_the_round(client):
+def test_every_pick_shows_its_name_before_the_round_ends(client):
     start(client)
-    for pid in (7, 8, 9):                         # A, B, C all pick in round 1
+    for pid in (7, 8, 9, 10):
         client.post("/api/draft/pick", json={"player_id": pid})
-        d = client.post("/api/draft/next").get_json()["draft"]
-        if pid != 9:
-            for p in d["picks"]:
-                assert p["revealed"] is False   # still in round 1, so everything is hidden
-    # round 2 just started, so round 1 shows up with names
-    assert d["round"] == 2
-    assert [p["name"] for p in d["picks"]] == ["Player 7", "Player 8", "Player 9"]
-    assert d["drafted"] == 3
-    # a round 2 pick stays hidden while round 1 stays shown
-    client.post("/api/draft/pick", json={"player_id": 10})
-    d = client.get("/api/draft").get_json()["draft"]
-    assert [p["revealed"] for p in d["picks"]] == [True, True, True, False]
-    assert d["drafted"] == 3
+        d = client.get("/api/draft").get_json()["draft"]
+        assert d["picks"][-1]["name"] == f"Player {pid}"
+        client.post("/api/draft/next")
+    assert [p["name"] for p in d["picks"]] == ["Player 7", "Player 8", "Player 9", "Player 10"]
 
 
 def test_everything_shows_when_the_draft_is_over(client):
     start(client)
-    for pid in range(1, 31):                      # 3 teams x 10 rounds
+    for pid in range(1, 31):
         client.post("/api/draft/pick", json={"player_id": pid})
         client.post("/api/draft/next")
     d = client.get("/api/draft").get_json()["draft"]
-    assert d["is_over"] and d["drafted"] == 30
-    for p in d["picks"]:
-        assert p["revealed"] is True
+    assert d["is_over"] and len(d["picks"]) == 30
+    assert all(p["name"] for p in d["picks"])
 
 
 def test_next_turn_moves_to_the_next_team_then_the_next_round(client):
@@ -108,9 +96,9 @@ def test_bad_picks_are_rejected_without_using_the_turn(client):
     start(client, cap=15)
     client.post("/api/draft/pick", json={"player_id": 1})
     client.post("/api/draft/next")
-    assert client.post("/api/draft/pick", json={"player_id": 1}).status_code == 409    # already drafted
+    assert client.post("/api/draft/pick", json={"player_id": 1}).status_code == 409  # already drafted
     assert client.post("/api/draft/pick", json={"player_id": 500}).status_code == 404  # no such ID
-    assert client.post("/api/draft/pick", json={"player_id": 99}).status_code == 422   # no salary
+    assert client.post("/api/draft/pick", json={"player_id": 99}).status_code == 422  # no salary
     assert client.post("/api/draft/pick", json={"player_id": "x"}).status_code == 400  # not a number
     d = client.get("/api/draft").get_json()["draft"]
     assert d["pick_number"] == 2 and d["pick_made"] is False  # still B's turn, nothing saved
@@ -127,7 +115,7 @@ def test_budget_counts_what_was_already_spent(client):
 
 def test_draft_ends_after_ten_rounds(client):
     start(client)
-    for pid in range(1, 31):                      # 3 teams x 10 rounds
+    for pid in range(1, 31):  # 3 teams x 10 rounds
         assert client.post("/api/draft/pick", json={"player_id": pid}).status_code == 200
         client.post("/api/draft/next")
     d = client.get("/api/draft").get_json()["draft"]
@@ -164,14 +152,15 @@ def test_reimporting_players_mid_draft_resets_picks(client, tmp_path):
     client.post("/api/draft/next")
     again = tmp_path / "again.csv"
     again.write_text("ID,Player,Salary\n1,New Guy,5\n")
-    assert process_file(again)["ok"]          # this used to fail because picks pointed at the old players
+    assert process_file(again)["ok"]  # this used to fail because picks pointed at the old players
     d = client.get("/api/draft").get_json()["draft"]
     assert d["picks"] == [] and d["pick_number"] == 1
 
 
 def test_player_list_for_the_import_page(client, tmp_path):
     roster = tmp_path / "roster.csv"
-    roster.write_text("ID,Player,Pos,Team,Salary\n5,Kevin Garnett,PF,MIN,1\n6,LeBron James,SF,CLE,1\n7,Ray Allen,SG,SEA,1\n")
+    roster.write_text(
+        "ID,Player,Pos,Team,Salary\n5,Kevin Garnett,PF,MIN,1\n6,LeBron James,SF,CLE,1\n7,Ray Allen,SG,SEA,1\n")
     assert process_file(roster)["ok"]
     data = client.get("/api/players").get_json()
     assert data["total"] == 3
@@ -180,7 +169,6 @@ def test_player_list_for_the_import_page(client, tmp_path):
         {"name": "Kevin Garnett", "position": "PF", "team": "MIN"},
         {"name": "LeBron James", "position": "SF", "team": "CLE"},
     ]
-
 
 
 def test_undo_takes_back_the_pick_before_next_turn(client):
@@ -197,11 +185,10 @@ def test_undo_with_nothing_to_undo(client):
     start(client)
     assert client.post("/api/draft/undo").status_code == 400
 
-
-
 def test_trade_moves_the_pick_and_the_cash(client):
     start(client)
-    res = client.post("/api/draft/trade", json={"group_1": 1, "group_2": 3, "pick_1": 1, "pick_2": 3, "cash_1_to_2": 50})
+    res = client.post("/api/draft/trade",
+                      json={"group_1": 1, "group_2": 3, "pick_1": 1, "pick_2": 3, "cash_1_to_2": 50})
     d = res.get_json()["draft"]
     assert res.status_code == 200
 
@@ -209,7 +196,6 @@ def test_trade_moves_the_pick_and_the_cash(client):
     assert d["group_name"] == "C"
     assert [g["money_left"] for g in d["groups"]] == [950, 1000, 1050]
     assert len(d["trades"]) == 1
-
 
 def test_bad_trade_is_rejected(client):
     start(client)

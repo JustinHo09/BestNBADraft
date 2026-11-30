@@ -1,21 +1,3 @@
-"""
-Reads a player file (.csv or .xlsx) and loads it into Postgres.
-
-Ported from Justin's SQLite version (commit 881b1d8, "Backend for input and database
-reading"). Same idea and same two tables:
-
-    players -> id, name, selected
-               The "identity" side. Hidden until the admin types the ID in (name reveal).
-    stats   -> id, team, position, all the stat columns, salary
-               The "anonymous" side people actually draft from.
-
-Run it from the terminal:
-    python src/processInput.py path/to/Master.xlsx
-
-The database comes from the DATABASE_URL environment variable. If that isn't set it
-uses a local database called nba_draft (see README for the one-time setup).
-"""
-
 from __future__ import annotations
 
 import os
