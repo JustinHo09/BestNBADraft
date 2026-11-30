@@ -94,25 +94,7 @@ FRIENDLY = {
     OverBudgetError: "That player costs more than this team has left under the cap.",
 }
 
-# Justin's fix: don't show who got picked until every team has picked that round
-# a pick shows once the draft is past that round, or once the draft is over
-# doing it here and not in the html so the names don't get sent to the browser early
-# (otherwise anyone could see them in the network tab, or on the projector/phones)
-def hide_current_round(draft):
-    drafted = 0
-    for pick in draft["picks"]:
-        if draft["is_over"] or pick["round"] < draft["round"]:
-            pick["revealed"] = True
-            drafted = drafted + 1
-        else:
-            pick["revealed"] = False
-            pick["name"] = None
-            pick["position"] = None
-            pick["team"] = None
-            pick["salary"] = None
-            pick["player_id"] = None
-    draft["drafted"] = drafted
-    return draft
+
 
 
 # runs one draft step and always sends back JSON
@@ -121,7 +103,7 @@ def draft_action(action):
     try:
         with get_connection() as conn:
             extra = action(conn) or {}
-            return jsonify(ok=True, draft=hide_current_round(get_draft_data(conn)), **extra)
+            return jsonify(ok=True, draft=get_draft_data(conn), **extra)
     except tuple(DRAFT_ERRORS) as e:
         status = next(code for cls, code in DRAFT_ERRORS.items() if isinstance(e, cls))
         message = FRIENDLY.get(type(e)) or str(e) or type(e).__name__
@@ -139,7 +121,7 @@ def draft_state():
             players = _count_players(conn)
             started = conn.execute("SELECT to_regclass('current_state')").fetchone()[0] is not None \
                 and conn.execute("SELECT COUNT(*) FROM current_state").fetchone()[0] == 1
-            draft = hide_current_round(get_draft_data(conn)) if started else None
+            draft = get_draft_data(conn) if started else None
         return jsonify(ok=True, started=started, players_loaded=players, draft=draft)
     except psycopg.Error as e:
         return jsonify(ok=False, message=f"Couldn't reach the database: {type(e).__name__}"), 500
@@ -172,7 +154,6 @@ def draft_pick():
 
     def pick(conn):
         turn = make_pick(conn, player_id)
-        # don't send the name back yet, it shows on the board once the round is done
         return {"pick": {"pick_number": turn["pick_number"], "round": turn["round"]}}
 
     return draft_action(pick)
