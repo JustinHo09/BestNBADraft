@@ -26,6 +26,7 @@ from draft import (
     undo
 )
 from processInput import SUPPORTED_EXTENSIONS, get_connection, loaded_players, process_file
+from spotify_player import spotify_bp
 from timer import timer_bp
 
 HERE = Path(__file__).parent
@@ -33,6 +34,8 @@ HERE = Path(__file__).parent
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024  # 5 MB. Master.xlsx is about 90 KB.
 app.register_blueprint(timer_bp)
+app.secret_key = os.environ["FLASK_SECRET_KEY"]
+app.register_blueprint(spotify_bp)
 
 @app.get("/")
 def upload_page():

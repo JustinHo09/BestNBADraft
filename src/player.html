@@ -4,184 +4,146 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Draft player</title>
+<!--
+  The markup inside #player-box and the script
+  are self-contained so they can be pasted next to the pick clock if wanted.
+  Server routes used: /auth/token and /auth/login
+-->
 <style>
-  :root {
-    --bg: #f5f6f4;
-    --text: #1d2420;
-    --muted: #5f6b64;
-    --accent: #1f6b4a;
-    --accent-text: #ffffff;
-    --border: #c9d1cb;
-    --alert: #b3261e;
-  }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    display: grid;
-    place-items: center;
-  }
-  main { width: min(420px, 100%); padding: 24px; text-align: center; }
-  h1 { font-size: 1.25rem; margin: 0 0 16px; }
-  #cover {
-    width: 100%;
-    aspect-ratio: 1;
-    object-fit: cover;
-    border-radius: 8px;
-    background: var(--border);
-    margin-bottom: 16px;
-  }
-  #track { font-size: 1.25rem; font-weight: 600; margin: 0 0 4px; }
-  #artist { color: var(--muted); margin: 0 0 20px; }
-  #status { color: var(--muted); min-height: 3em; margin: 0 0 20px; }
-  #status.error { color: var(--alert); }
-  .controls { display: flex; gap: 12px; justify-content: center; }
-  button, .login-link {
-    font: inherit;
-    font-weight: 600;
-    min-width: 88px;
-    padding: 12px 18px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
-    text-decoration: none;
-    display: inline-block;
-  }
-  #toggle, .login-link { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-  button:disabled { opacity: 0.45; cursor: not-allowed; }
-  button:focus-visible, .login-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  [hidden] { display: none !important; }
+  body { font-family: system-ui, sans-serif; margin: 20px; }
+  .name { font-size: 1.1em; font-weight: bold; }
+  .info { color: #555; font-size: 0.85em; }
+  .err { color: #b00020; }
+  #track { font-size: 2em; font-weight: bold; margin: 0; }
+  #artist { margin: 0 0 10px; }
 </style>
 </head>
 <body>
-<main>
-  <section id="login" hidden>
-    <h1>Draft player</h1>
-    <p id="login-message">Log in with a Spotify Premium account to play music here.</p>
-    <a class="login-link" href="/auth/login">Log in with Spotify</a>
-  </section>
 
-  <section id="player" hidden>
-    <img id="cover" alt="" hidden>
+  <!-- shows when there's no Spotify login yet -->
+  <div id="login" hidden>
+    <p id="login-message">Log in with a Spotify Premium account to play music here.</p>
+    <p><a href="/auth/login"><button type="button">Log in with Spotify</button></a></p>
+  </div>
+
+  <div id="player-box" hidden>
     <p id="track">Nothing playing</p>
-    <p id="artist"></p>
-    <p id="status">Connecting to Spotify…</p>
-    <div class="controls">
-      <button id="prev" disabled aria-label="Previous track">Previous</button>
-      <button id="toggle" disabled>Play</button>
-      <button id="next" disabled aria-label="Next track">Next</button>
-    </div>
-  </section>
-</main>
+    <p id="artist" class="info"></p>
+    <p><button id="prev" type="button" disabled>Previous</button>
+       <button id="toggle" type="button" disabled>Play</button>
+       <button id="next" type="button" disabled>Next</button></p>
+    <p id="player-msg" class="info">Connecting to Spotify...</p>
+  </div>
 
 <script>
-  const PLAYER_NAME = "Draft Player";
+const $ = (id) => document.getElementById(id);
+const PLAYER_NAME = "Draft Player";
 
-  const loginSection = document.getElementById("login");
-  const playerSection = document.getElementById("player");
-  const statusEl = document.getElementById("status");
-  const coverEl = document.getElementById("cover");
-  const trackEl = document.getElementById("track");
-  const artistEl = document.getElementById("artist");
-  const prevBtn = document.getElementById("prev");
-  const toggleBtn = document.getElementById("toggle");
-  const nextBtn = document.getElementById("next");
+// music state, the SDK updates it and showPlayer draws it, like the pick clock
+let music = { ready: false, paused: true, track: "", artist: "", message: "Connecting to Spotify...", error: false };
+let sdk = null;
 
-  function setStatus(message, isError = false) {
-    statusEl.textContent = message;
-    statusEl.classList.toggle("error", isError);
+function showPlayer() {
+  $("track").textContent = music.track || "Nothing playing";
+  $("artist").textContent = music.artist;
+  $("toggle").textContent = music.paused ? "Play" : "Pause";
+  $("player-msg").textContent = music.message;
+  $("player-msg").className = music.error ? "err" : "info";
+  for (const id of ["prev", "toggle", "next"]) $(id).disabled = !music.ready;
+}
+
+// one call for every button, same idea as clockCall
+function playerCall(action) {
+  if (!sdk) return;
+  if (action === "toggle") sdk.togglePlay();
+  else if (action === "prev") sdk.previousTrack();
+  else if (action === "next") sdk.nextTrack();
+}
+
+// the SDK asks for a token whenever it needs one, the server refreshes it if it expired
+async function fetchToken() {
+  const res = await fetch("/auth/token");
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.access_token;
+}
+
+function fail(message) {
+  music.message = message;
+  music.error = true;
+  showPlayer();
+}
+
+function startPlayer() {
+  // the SDK looks for this function name once its script has loaded
+  window.onSpotifyWebPlaybackSDKReady = () => {
+    sdk = new Spotify.Player({
+      name: PLAYER_NAME,
+      getOAuthToken: async (callback) => {
+        const token = await fetchToken();
+        if (token) callback(token);
+        else window.location.href = "/auth/login";
+      },
+      volume: 0.5,
+    });
+
+    sdk.addListener("ready", () => {
+      music.ready = true;
+      music.error = false;
+      music.message = "Connected. Open Spotify, click the Devices button, and choose " + PLAYER_NAME + ".";
+      showPlayer();
+    });
+    sdk.addListener("not_ready", () => {
+      music.ready = false;
+      fail("Lost connection to Spotify. Reload the page to reconnect.");
+    });
+    sdk.addListener("player_state_changed", (state) => {
+      if (!state) return;  // playback was moved to another device
+      const t = state.track_window.current_track;
+      music.track = t.name;
+      music.artist = t.artists.map((a) => a.name).join(", ");
+      music.paused = state.paused;
+      music.error = false;
+      music.message = state.paused ? "Paused" : "Playing";
+      showPlayer();
+    });
+    sdk.addListener("initialization_error", ({ message }) => fail("This browser can't play Spotify audio: " + message));
+    sdk.addListener("authentication_error", () => {
+      fail("Spotify login expired. Redirecting to log in...");
+      window.location.href = "/auth/login";
+    });
+    sdk.addListener("account_error", () => fail("Spotify Premium is required to play music in the browser."));
+    sdk.addListener("playback_error", ({ message }) => fail("Playback error: " + message));
+
+    sdk.connect();
+  };
+
+  const script = document.createElement("script");
+  script.src = "https://sdk.scdn.co/spotify-player.js";
+  script.async = true;
+  document.body.appendChild(script);
+}
+
+$("prev").onclick = () => playerCall("prev");
+$("toggle").onclick = () => playerCall("toggle");
+$("next").onclick = () => playerCall("next");
+
+// start
+(async () => {
+  let token = null;
+  try {
+    token = await fetchToken();
+  } catch (err) {
+    $("login-message").textContent = "Can't reach the server. Is python src/app.py running?";
   }
-
-  // Ask our Flask server for a token. The SDK calls this whenever it needs one,
-  // so an expiring token is refreshed automatically by the server.
-  async function fetchToken() {
-    const res = await fetch("/auth/token");
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data.access_token;
+  if (token) {
+    $("player-box").hidden = false;
+    showPlayer();
+    startPlayer();
+  } else {
+    $("login").hidden = false;
   }
-
-  function startPlayer() {
-    // This function name is what the SDK looks for once its script has loaded.
-    window.onSpotifyWebPlaybackSDKReady = () => {
-      const player = new Spotify.Player({
-        name: PLAYER_NAME,
-        getOAuthToken: async (callback) => {
-          const token = await fetchToken();
-          if (token) callback(token);
-          else window.location.href = "/auth/login";
-        },
-        volume: 0.5,
-      });
-
-      player.addListener("ready", ({ device_id }) => {
-        console.log("Ready with device ID", device_id);
-        setStatus(`Connected. Open Spotify, click the Devices button, and choose “${PLAYER_NAME}”.`);
-        [prevBtn, toggleBtn, nextBtn].forEach((b) => (b.disabled = false));
-      });
-
-      player.addListener("not_ready", ({ device_id }) => {
-        console.log("Device went offline", device_id);
-        setStatus("Lost connection to Spotify. Reload the page to reconnect.", true);
-        [prevBtn, toggleBtn, nextBtn].forEach((b) => (b.disabled = true));
-      });
-
-      player.addListener("player_state_changed", (state) => {
-        if (!state) return;  // playback was moved to another device
-        const track = state.track_window.current_track;
-        trackEl.textContent = track.name;
-        artistEl.textContent = track.artists.map((a) => a.name).join(", ");
-        const image = track.album.images[0];
-        coverEl.hidden = !image;
-        if (image) coverEl.src = image.url;
-        toggleBtn.textContent = state.paused ? "Play" : "Pause";
-        setStatus(state.paused ? "Paused" : "Playing");
-      });
-
-      player.addListener("initialization_error", ({ message }) =>
-        setStatus("This browser can’t play Spotify audio: " + message, true));
-      player.addListener("authentication_error", () => {
-        setStatus("Spotify login expired. Redirecting to log in…", true);
-        window.location.href = "/auth/login";
-      });
-      player.addListener("account_error", () =>
-        setStatus("Spotify Premium is required to play music in the browser.", true));
-      player.addListener("playback_error", ({ message }) =>
-        setStatus("Playback error: " + message, true));
-
-      prevBtn.addEventListener("click", () => player.previousTrack());
-      toggleBtn.addEventListener("click", () => player.togglePlay());
-      nextBtn.addEventListener("click", () => player.nextTrack());
-
-      player.connect();
-    };
-
-    const script = document.createElement("script");
-    script.src = "https://sdk.scdn.co/spotify-player.js";
-    script.async = true;
-    document.body.appendChild(script);
-  }
-
-  async function init() {
-    let token = null;
-    try {
-      token = await fetchToken();
-    } catch (err) {
-      document.getElementById("login-message").textContent = "Can’t reach the server.";
-    }
-    if (token) {
-      playerSection.hidden = false;
-      startPlayer();
-    } else {
-      loginSection.hidden = false;
-    }
-  }
-
-  init();
+})();
 </script>
 </body>
 </html>
