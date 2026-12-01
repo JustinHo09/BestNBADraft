@@ -9,69 +9,32 @@
   Xavier can restyle whatever, just keep the fetch calls at the bottom
 -->
 <style>
-  body { font-family: system-ui, sans-serif; margin: 20px; }
-  table { border-collapse: collapse; }
-  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; vertical-align: top; }
-  th { background: #eee; }
   /* name a little bigger than the position and team under it */
-  .name { font-size: 1.1em; font-weight: bold; }
-  .info { color: #555; font-size: 0.85em; }
-  .now { background: #fff6cc; }
-  .err { color: #b00020; }
-  #board td + td { min-width: 140px; height: 40px; }
-  #list { max-height: 400px; overflow-y: auto; display: inline-block; }
-  #clock {font-size: 2em; font-weight: bold; margin: 0;}
 </style>
 </head>
 <body>
-  <p><a href="/">Import players</a></p>
   <h1>Best NBA Draft</h1>
 
   <!-- shows before there's a draft (or after clicking New draft) -->
-  <div id="setup" hidden>
-    <h2>Start a draft</h2>
-    <p id="players-loaded"></p>
     <p>Teams (3 to 5):</p>
     <div id="team-inputs"></div>
-    <p><button id="add-team" type="button">Add team</button> <button id="remove-team" type="button">Remove team</button></p>
-    <p>Salary cap per team: $<input id="cap" type="number" value="110000000"></p>
-    <button id="start" type="button">Start draft</button> <button id="cancel" type="button">Cancel</button>
-    <p id="setup-msg" class="err"></p>
-  </div>
+    </div>
 
   <!-- the draft itself -->
   <div id="draft" hidden>
-    <h2 id="turn"></h2>
-    <p id="clock">2:00</p>
-    <p><button id="clock-toggle" type="button">Start</button> <button id="clock-reset" type="button">Reset</button></p>
-    <p id="round-done"></p>
-    <p id="money"></p>
-    <form id="pick-form" autocomplete="off">
-      Player ID: <input id="player-id" type="text" inputmode="numeric">
-      <button id="pick-btn" type="submit">Draft</button>
-    </form>
-    <p id="reveal"></p>
-    <button id="next-btn" type="button">Next turn</button>
-    <button id="undo-btn" type="button">Undo last pick</button>
-    <p id="pick-msg" class="err"></p>
+      <h2 id="turn"></h2>
+      <p id="money"></p>
+      </form>
+      <p id="reveal"></p>
+        <button id="next-btn" type="button">Next turn</button>
 
-    <table id="board"></table>
 
-        <h3>Trade players</h3>
-    <form id="trade-form" autocomplete="off">
-      Player ID <input id="trade-player-1" type="number"> for player ID <input id="trade-player-2" type="number">
-      <button type="submit">Trade</button>
-    </form>
-    <p id="trade-msg" class="err"></p>
-    <ul id="trades"></ul>
+        <button type="submit">Trade</button>
+      </form>
+      <ul id="trades"></ul>
 
-    <h3>Available players</h3>
-    <p>Click a row to fill in the ID.</p>
-    <p>Filter: <input id="search" type="text" placeholder="ID or position"></p>
-    <div id="list"><table id="players"></table></div>
 
-    <p><button id="new-draft" type="button">New draft</button></p>
-  </div>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
