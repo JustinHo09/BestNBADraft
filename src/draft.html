@@ -109,9 +109,9 @@
   }
   button:hover:not(:disabled), .btn:hover { background: var(--hover); }
 
-  /* Light green: main actions (Start draft, Draft, clock Start/Pause) */
-  button.primary { background: var(--green); border-color: var(--green); color: var(--green-text); }
-  button.primary:hover:not(:disabled) { background: var(--green-hover); border-color: var(--green-hover); }
+  /* Light green: main actions (Start draft, Draft, clock Start/Pause, Spotify) */
+  button.primary, .btn.primary { background: var(--green); border-color: var(--green); color: var(--green-text); }
+  button.primary:hover:not(:disabled), .btn.primary:hover { background: var(--green-hover); border-color: var(--green-hover); }
 
   /* Red: Reset, Undo, New draft */
   button.danger { border-color: var(--alert); color: var(--alert); }
@@ -163,6 +163,28 @@
   }
   #clock.err { color: var(--alert); }
   .clock-buttons { justify-content: center; }
+
+  /* ---------- Spotify: compact, top-right of the header ---------- */
+  #music { margin-left: auto; }
+  #music p { margin: 0; }
+  #music .btn, #music button { padding: 6px 12px; min-width: 0; font-size: 0.9rem; }
+  #sp-login { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  #sp-login-message { font-size: 0.8rem; color: var(--muted); max-width: 220px; }
+  #sp-player {
+    display: flex; gap: 12px; align-items: center; padding: 6px 10px;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(6px);
+  }
+  .now-playing { display: flex; gap: 10px; align-items: center; min-width: 0; }
+  #sp-cover { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: var(--border); flex: none; }
+  .now-playing-text { min-width: 0; max-width: 220px; }
+  #sp-track, #sp-artist, #sp-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sp-track { font-weight: 600; font-size: 0.9rem; }
+  #sp-artist { color: var(--muted); font-size: 0.8rem; }
+  #sp-status { color: var(--muted); font-size: 0.75rem; }
+  #sp-status.error { color: var(--alert); }
+  .sp-controls { display: flex; gap: 6px; }
 </style>
 </head>
 <body>
@@ -171,6 +193,29 @@
 <header>
   <h1>Best NBA Draft</h1>
   <a class="btn" href="/">Import players</a>
+
+  <!-- ===== Spotify (top right) ===== -->
+  <div id="music" aria-label="Spotify">
+    <div id="sp-login" hidden>
+      <a class="btn primary" href="/auth/login">Log in with Spotify</a>
+      <span id="sp-login-message">Spotify Premium needed to play music here.</span>
+    </div>
+    <div id="sp-player" hidden>
+      <div class="now-playing">
+        <img id="sp-cover" alt="" hidden>
+        <div class="now-playing-text">
+          <p id="sp-track">Nothing playing</p>
+          <p id="sp-artist"></p>
+          <p id="sp-status" role="status">Connecting to Spotify…</p>
+        </div>
+      </div>
+      <div class="sp-controls">
+        <button id="sp-prev" disabled aria-label="Previous track">Previous</button>
+        <button id="sp-toggle" class="primary" disabled>Play</button>
+        <button id="sp-next" disabled aria-label="Next track">Next</button>
+      </div>
+    </div>
+  </div>
 </header>
 
 <div class="page">
@@ -511,6 +556,97 @@ async function restartClock() {
 
 $("clock-toggle").onclick = () => clockCall(clock.running ? "/timer/pause" : "/timer/start", "POST");
 $("clock-reset").onclick = () => clockCall("/timer/reset", "POST");
+
+/* ============================ Spotify player ============================ */
+(() => {
+  const PLAYER_NAME = "Draft Player";
+  const loginSection = document.getElementById("sp-login");
+  const playerSection = document.getElementById("sp-player");
+  const statusEl = document.getElementById("sp-status");
+  const coverEl = document.getElementById("sp-cover");
+  const trackEl = document.getElementById("sp-track");
+  const artistEl = document.getElementById("sp-artist");
+  const prevBtn = document.getElementById("sp-prev");
+  const toggleBtn = document.getElementById("sp-toggle");
+  const nextBtn = document.getElementById("sp-next");
+  const controls = [prevBtn, toggleBtn, nextBtn];
+
+  function setStatus(message, isError = false) {
+    statusEl.textContent = message;
+    statusEl.title = message;
+    statusEl.classList.toggle("error", isError);
+  }
+
+  async function fetchToken() {
+    const res = await fetch("/auth/token");
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.access_token;
+  }
+
+  function startPlayer() {
+    window.onSpotifyWebPlaybackSDKReady = () => {
+      const player = new Spotify.Player({
+        name: PLAYER_NAME,
+        getOAuthToken: async (callback) => {
+          const token = await fetchToken();
+          if (token) callback(token);
+          else window.location.href = "/auth/login";
+        },
+        volume: 0.5,
+      });
+
+      player.addListener("ready", () => {
+        setStatus("Connected. Open Spotify, click the Devices button, and choose “" + PLAYER_NAME + "”.");
+        controls.forEach((b) => (b.disabled = false));
+      });
+      player.addListener("not_ready", () => {
+        setStatus("Lost connection to Spotify. Reload the page to reconnect.", true);
+        controls.forEach((b) => (b.disabled = true));
+      });
+      player.addListener("player_state_changed", (state) => {
+        if (!state) return;
+        const track = state.track_window.current_track;
+        trackEl.textContent = track.name;
+        artistEl.textContent = track.artists.map((a) => a.name).join(", ");
+        const image = track.album.images[0];
+        coverEl.hidden = !image;
+        if (image) coverEl.src = image.url;
+        toggleBtn.textContent = state.paused ? "Play" : "Pause";
+        setStatus(state.paused ? "Paused" : "Playing");
+      });
+      player.addListener("initialization_error", ({ message }) =>
+        setStatus("This browser can’t play Spotify audio: " + message, true));
+      player.addListener("authentication_error", () => {
+        setStatus("Spotify login expired. Redirecting to log in…", true);
+        window.location.href = "/auth/login";
+      });
+      player.addListener("account_error", () =>
+        setStatus("Spotify Premium is required to play music in the browser.", true));
+      player.addListener("playback_error", ({ message }) =>
+        setStatus("Playback error: " + message, true));
+
+      prevBtn.addEventListener("click", () => player.previousTrack());
+      toggleBtn.addEventListener("click", () => player.togglePlay());
+      nextBtn.addEventListener("click", () => player.nextTrack());
+      player.connect();
+    };
+
+    const script = document.createElement("script");
+    script.src = "https://sdk.scdn.co/spotify-player.js";
+    script.async = true;
+    document.body.appendChild(script);
+  }
+
+  async function init() {
+    let token = null;
+    try { token = await fetchToken(); }
+    catch (err) { document.getElementById("sp-login-message").textContent = "Can’t reach the server."; }
+    if (token) { playerSection.hidden = false; startPlayer(); }
+    else { loginSection.hidden = false; }
+  }
+  init();
+})();
 
 // start
 teamInputs(["Team 1", "Team 2", "Team 3"]);
