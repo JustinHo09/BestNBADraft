@@ -27,6 +27,21 @@
   <p><a href="/">Import players</a></p>
   <h1>Best NBA Draft</h1>
 
+  <!-- Spotify player: the login block or the player block shows, depending on whether you're logged in -->
+  <div id="spotify-login" hidden>
+    <p id="spotify-login-message">Log in with a Spotify Premium account to play music here.</p>
+    <p><a href="/auth/login"><button type="button">Log in with Spotify</button></a></p>
+  </div>
+
+  <div id="spotify-player-box" hidden>
+    <p><span id="spotify-track" class="name">Nothing playing</span>
+       <span id="spotify-artist" class="info"></span></p>
+    <p><button id="spotify-prev" type="button" disabled>Previous</button>
+       <button id="spotify-toggle" type="button" disabled>Play</button>
+       <button id="spotify-next" type="button" disabled>Next</button></p>
+    <p id="spotify-message" class="info">Connecting to Spotify...</p>
+  </div>
+
   <!-- shows before there's a draft (or after clicking New draft) -->
   <div id="setup" hidden>
     <h2>Start a draft</h2>
@@ -274,7 +289,7 @@ $("next-btn").onclick = async () => {
 
 $("undo-btn").onclick = async () =>{
   $("pick-msg").textContent = "";
-  const data = await api("api/draft/undo", {});
+  const data = await api("/api/draft/undo", {});
   if (!data.ok) { $("pick-msg").textContent = data.message; return; }
   state.draft = data.draft;
   show();
@@ -337,11 +352,159 @@ async function restartClock() {
 $("clock-toggle").onclick = () => clockCall(clock.running ? "/timer/pause" : "/timer/start", "POST");
 $("clock-reset").onclick = () => clockCall("/timer/reset", "POST");
 
+// ---------- Spotify player ----------
+const SPOTIFY_PLAYER_NAME = "NBA Draft Player";
+
+let spotifyMusic = {
+  ready: false,
+  paused: true,
+  track: "",
+  artist: "",
+  message: "Connecting to Spotify...",
+  error: false
+};
+
+let spotifySdk = null;
+
+// Update Spotify player display
+function showSpotifyPlayer() {
+  $("spotify-track").textContent = spotifyMusic.track || "Nothing playing";
+  $("spotify-artist").textContent = spotifyMusic.artist;
+  $("spotify-toggle").textContent = spotifyMusic.paused ? "Play" : "Pause";
+  $("spotify-message").textContent = spotifyMusic.message;
+  $("spotify-message").className = spotifyMusic.error ? "err" : "info";
+  for (const id of ["spotify-prev", "spotify-toggle", "spotify-next"]) {
+    $(id).disabled = !spotifyMusic.ready;
+  }
+}
+
+// Handle Spotify button clicks
+function spotifyPlayerCall(action) {
+  if (!spotifySdk || !spotifyMusic.ready) return;
+  if (action === "toggle") spotifySdk.togglePlay();
+  else if (action === "prev") spotifySdk.previousTrack();
+  else if (action === "next") spotifySdk.nextTrack();
+}
+
+// Get Spotify access token from Flask
+async function fetchSpotifyToken() {
+  const response = await fetch("/auth/token");
+  if (!response.ok) return null;
+  const data = await response.json();
+  return data.access_token || null;
+}
+
+// Display Spotify errors
+function spotifyPlayerError(message) {
+  spotifyMusic.message = message;
+  spotifyMusic.error = true;
+  showSpotifyPlayer();
+}
+
+// Start Spotify Web Playback SDK
+function startSpotifyPlayer() {
+  // the SDK looks for this function name once its script has loaded
+  window.onSpotifyWebPlaybackSDKReady = () => {
+    spotifySdk = new Spotify.Player({
+      name: SPOTIFY_PLAYER_NAME,
+      getOAuthToken: async (callback) => {
+        try {
+          const token = await fetchSpotifyToken();
+          if (token) callback(token);
+          else window.location.href = "/auth/login";
+        } catch (error) {
+          spotifyPlayerError("Couldn't retrieve your Spotify login. Please log in again.");
+        }
+      },
+      volume: 0.5
+    });
+
+    // Spotify connected
+    spotifySdk.addListener("ready", () => {
+      spotifyMusic.ready = true;
+      spotifyMusic.error = false;
+      spotifyMusic.message =
+        'Connected. Open Spotify, select the Devices button, and choose "' + SPOTIFY_PLAYER_NAME + '".';
+      showSpotifyPlayer();
+    });
+
+    // Spotify disconnected
+    spotifySdk.addListener("not_ready", () => {
+      spotifyMusic.ready = false;
+      spotifyPlayerError("Lost connection to Spotify. Reload the page to reconnect.");
+    });
+
+    // Track information changed
+    spotifySdk.addListener("player_state_changed", (s) => {
+      if (!s) return;  // playback was moved to another device
+      const track = s.track_window.current_track;
+      spotifyMusic.track = track.name;
+      spotifyMusic.artist = track.artists.map((a) => a.name).join(", ");
+      spotifyMusic.paused = s.paused;
+      spotifyMusic.error = false;
+      spotifyMusic.message = s.paused ? "Paused" : "Playing";
+      showSpotifyPlayer();
+    });
+
+    spotifySdk.addListener("initialization_error", ({ message }) => {
+      spotifyPlayerError("This browser can't play Spotify audio: " + message);
+    });
+
+    spotifySdk.addListener("authentication_error", () => {
+      spotifyPlayerError("Spotify login expired. Redirecting to log in...");
+      window.location.href = "/auth/login";
+    });
+
+    spotifySdk.addListener("account_error", () => {
+      spotifyPlayerError("Spotify Premium is required to play music in the browser.");
+    });
+
+    spotifySdk.addListener("playback_error", ({ message }) => {
+      spotifyPlayerError("Playback error: " + message);
+    });
+
+    spotifySdk.connect();
+  };
+
+  // Load Spotify SDK
+  const script = document.createElement("script");
+  script.src = "https://sdk.scdn.co/spotify-player.js";
+  script.async = true;
+  script.onerror = () => {
+    spotifyPlayerError("Couldn't load the Spotify player. Check your internet connection.");
+  };
+  document.body.appendChild(script);
+}
+
+// Spotify button events
+$("spotify-prev").onclick = () => spotifyPlayerCall("prev");
+$("spotify-toggle").onclick = () => spotifyPlayerCall("toggle");
+$("spotify-next").onclick = () => spotifyPlayerCall("next");
+
+// Initialize Spotify
+async function initializeSpotifyPlayer() {
+  try {
+    const token = await fetchSpotifyToken();
+    if (token) {
+      $("spotify-player-box").hidden = false;
+      showSpotifyPlayer();
+      startSpotifyPlayer();
+    } else {
+      $("spotify-login").hidden = false;
+    }
+  } catch (error) {
+    $("spotify-login").hidden = false;
+    $("spotify-login-message").textContent =
+      "Can't reach the server. Make sure your Flask app is running, then reload this page.";
+  }
+}
+
 // start
 teamInputs(["Team 1", "Team 2", "Team 3"]);
 refresh().then(loadAvailable);
 clockCall("/timer/state", "GET");
 setInterval(showClock, 250);
+initializeSpotifyPlayer();
 </script>
 </body>
 </html>
