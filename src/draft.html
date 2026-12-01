@@ -9,289 +9,84 @@
   Xavier can restyle whatever, just keep the fetch calls at the bottom
 -->
 <style>
-  :root {
-    --bg: #eef2f9;
-    --surface: #ffffff;
-    --text: #0f1b3d;
-    --muted: #51607f;
-    --accent: #1b3f95;          /* blue */
-    --accent-text: #ffffff;
-    --border: #c5d0e6;
-    --hover: #e3ebfa;
-    --alert: #c8102e;           /* red */
-    --alert-hover: #fdecef;
-    --green: #7be0a3;           /* light green: primary actions */
-    --green-hover: #66d492;
-    --green-text: #07351d;
-    --now: #fff6cc;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    line-height: 1.45;
-  }
-  [hidden] { display: none !important; }
-
-  header { max-width: 1100px; margin: 0 auto; padding: 24px 20px 4px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-  h1 {
-    display: inline-block;
-    font-size: 1.6rem;
-    margin: 0;
-    letter-spacing: -0.01em;
-    padding: 6px 14px;
-    border-radius: 10px;
-    border-left: 6px solid var(--alert);
-    border-bottom: 3px solid var(--accent);
-    color: var(--accent);
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    backdrop-filter: blur(6px);
-  }
-
-  .page { max-width: 1100px; margin: 0 auto; padding: 16px 20px 40px; }
-  #setup { max-width: 640px; }
-
-  /* the draft: turn + clock on top, then the board, trades and available players */
-  #draft {
-    display: grid;
-    gap: 20px;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    grid-template-areas:
-      "turn  clock"
-      "board board"
-      "trade trade"
-      "avail avail";
-    align-items: start;
-  }
-  #turn-card  { grid-area: turn; }
-  #clock-card { grid-area: clock; }
-  #board-card { grid-area: board; }
-  #trade-card { grid-area: trade; }
-  #avail-card { grid-area: avail; }
-  @media (max-width: 860px) {
-    #draft {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "clock" "turn" "board" "trade" "avail";
-    }
-  }
-
-  .card {
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    backdrop-filter: blur(6px);
-    border: 1px solid var(--border);
-    border-top: 5px solid var(--accent);
-    border-radius: 12px;
-    padding: 20px;
-  }
-  #clock-card { border-top-color: var(--alert); text-align: center; }
-  .card h2 { font-size: 1rem; margin: 0 0 14px; color: var(--alert); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
-  .card h2#turn { font-size: 1.25rem; text-transform: none; letter-spacing: 0; color: var(--accent); }
-  .card p { margin: 0 0 10px; }
-  .muted { color: var(--muted); }
-  .err { color: var(--alert); }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-
-  button, .btn {
-    font: inherit;
-    font-weight: 600;
-    padding: 10px 16px;
-    min-width: 84px;
-    border-radius: 8px;
-    border: 1px solid var(--accent);
-    background: transparent;
-    color: var(--accent);
-    cursor: pointer;
-    text-decoration: none;
-    display: inline-block;
-    text-align: center;
-  }
-  button:hover:not(:disabled), .btn:hover { background: var(--hover); }
-
-  /* Light green: main actions (Start draft, Draft, clock Start/Pause, Spotify) */
-  button.primary, .btn.primary { background: var(--green); border-color: var(--green); color: var(--green-text); }
-  button.primary:hover:not(:disabled), .btn.primary:hover { background: var(--green-hover); border-color: var(--green-hover); }
-
-  /* Red: Reset, Undo, New draft */
-  button.danger { border-color: var(--alert); color: var(--alert); }
-  button.danger:hover:not(:disabled) { background: var(--alert-hover); }
-
-  button:disabled { opacity: 0.45; cursor: not-allowed; }
-  button:focus-visible, .btn:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-
-  input[type=text], input[type=number] {
-    font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
-    background: var(--surface); color: var(--text); max-width: 100%;
-  }
-  input:disabled { opacity: 0.5; }
-  #cap { width: 160px; }
-  #player-id, #trade-player-1, #trade-player-2 { width: 110px; }
-  label { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-  form.row label { margin: 0; }
-
-  /* ---------- Tables ---------- */
-  .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-  .table-wrap.tall { max-height: 400px; }
-  table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
-  th, td { padding: 9px 12px; text-align: left; white-space: nowrap; }
-  th { font-size: 0.8rem; color: var(--accent-text); background: var(--accent); text-transform: uppercase; letter-spacing: 0.05em; position: sticky; top: 0; }
-  tbody tr + tr td { border-top: 1px solid var(--border); }
-  tbody tr:nth-child(even) td { background: #f5f8fd; }
-
+  body { font-family: system-ui, sans-serif; margin: 20px; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #eee; }
   /* name a little bigger than the position and team under it */
-  .name { font-size: 1.05em; font-weight: 700; }
-  .info { color: var(--muted); font-size: 0.85em; }
-  #board th { position: static; white-space: normal; }
-  #board th .info { color: #dbe4fa; text-transform: none; letter-spacing: 0; }
-  #board td { white-space: normal; vertical-align: top; }
-  #board td + td { min-width: 140px; height: 48px; }
-  #board td.now { background: var(--now); }
-  #players tr[data-id] { cursor: pointer; }
-  #players tr[data-id]:hover td { background: var(--hover); }
-  #trades { margin: 10px 0 0; padding-left: 20px; }
-
-  /* ---------- Pick clock ---------- */
-  #clock {
-    font-size: clamp(3.5rem, 12vw, 5rem);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.02em;
-    line-height: 1;
-    margin: 4px 0 16px;
-    color: var(--accent);
-  }
-  #clock.err { color: var(--alert); }
-  .clock-buttons { justify-content: center; }
-
-  /* ---------- Spotify: compact, top-right of the header ---------- */
-  #music { margin-left: auto; }
-  #music p { margin: 0; }
-  #music .btn, #music button { padding: 6px 12px; min-width: 0; font-size: 0.9rem; }
-  #sp-login { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  #sp-login-message { font-size: 0.8rem; color: var(--muted); max-width: 220px; }
-  #sp-player {
-    display: flex; gap: 12px; align-items: center; padding: 6px 10px;
-    border: 1px solid var(--border); border-radius: 10px;
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    backdrop-filter: blur(6px);
-  }
-  .now-playing { display: flex; gap: 10px; align-items: center; min-width: 0; }
-  #sp-cover { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: var(--border); flex: none; }
-  .now-playing-text { min-width: 0; max-width: 220px; }
-  #sp-track, #sp-artist, #sp-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #sp-track { font-weight: 600; font-size: 0.9rem; }
-  #sp-artist { color: var(--muted); font-size: 0.8rem; }
-  #sp-status { color: var(--muted); font-size: 0.75rem; }
-  #sp-status.error { color: var(--alert); }
-  .sp-controls { display: flex; gap: 6px; }
+  .name { font-size: 1.1em; font-weight: bold; }
+  .info { color: #555; font-size: 0.85em; }
+  .now { background: #fff6cc; }
+  .err { color: #b00020; }
+  #board td + td { min-width: 140px; height: 40px; }
+  #list { max-height: 400px; overflow-y: auto; display: inline-block; }
+  #clock {font-size: 2em; font-weight: bold; margin: 0;}
 </style>
 </head>
 <body>
-<div id="bg-image" aria-hidden="true"></div>
-
-<header>
+  <p><a href="/">Import players</a></p>
   <h1>Best NBA Draft</h1>
-  <a class="btn" href="/">Import players</a>
-
-  <!-- ===== Spotify (top right) ===== -->
-  <div id="music" aria-label="Spotify">
-    <div id="sp-login" hidden>
-      <a class="btn primary" href="/auth/login">Log in with Spotify</a>
-      <span id="sp-login-message">Spotify Premium needed to play music here.</span>
-    </div>
-    <div id="sp-player" hidden>
-      <div class="now-playing">
-        <img id="sp-cover" alt="" hidden>
-        <div class="now-playing-text">
-          <p id="sp-track">Nothing playing</p>
-          <p id="sp-artist"></p>
-          <p id="sp-status" role="status">Connecting to Spotify…</p>
-        </div>
-      </div>
-      <div class="sp-controls">
-        <button id="sp-prev" disabled aria-label="Previous track">Previous</button>
-        <button id="sp-toggle" class="primary" disabled>Play</button>
-        <button id="sp-next" disabled aria-label="Next track">Next</button>
-      </div>
-    </div>
-  </div>
-</header>
-
-<div class="page">
 
   <!-- shows before there's a draft (or after clicking New draft) -->
-  <section class="card" id="setup" aria-labelledby="setup-title" hidden>
-    <h2 id="setup-title">Start a draft</h2>
-    <p id="players-loaded" class="muted"></p>
+  <div id="setup" hidden>
+    <h2>Start a draft</h2>
+    <p id="players-loaded"></p>
     <p>Teams (3 to 5):</p>
     <div id="team-inputs"></div>
-    <div class="row" style="margin-bottom:14px">
-      <button id="add-team" type="button">Add team</button>
-      <button id="remove-team" type="button">Remove team</button>
-    </div>
-    <label>Salary cap per team: $<input id="cap" type="number" value="110000000"></label>
-    <div class="row">
-      <button id="start" type="button" class="primary">Start draft</button>
-      <button id="cancel" type="button">Cancel</button>
-    </div>
-    <p id="setup-msg" class="err" role="status" style="margin-top:10px"></p>
-  </section>
+    <p><button id="add-team" type="button">Add team</button> <button id="remove-team" type="button">Remove team</button></p>
+    <p>Salary cap per team: $<input id="cap" type="number" value="110000000"></p>
+    <button id="start" type="button">Start draft</button> <button id="cancel" type="button">Cancel</button>
+    <p id="setup-msg" class="err"></p>
+  </div>
 
   <!-- the draft itself -->
   <div id="draft" hidden>
+    <h2 id="turn"></h2>
+    <p id="clock">2:00</p>
+    <p><button id="clock-toggle" type="button">Start</button> <button id="clock-reset" type="button">Reset</button></p>
+    <p id="round-done"></p>
+    <p id="money"></p>
+    <form id="pick-form" autocomplete="off">
+      Player ID: <input id="player-id" type="text" inputmode="numeric">
+      <button id="pick-btn" type="submit">Draft</button>
+    </form>
+    <p id="reveal"></p>
+    <button id="next-btn" type="button">Next turn</button>
+    <button id="undo-btn" type="button">Undo last pick</button>
+    <p id="pick-msg" class="err"></p>
 
-    <section class="card" id="turn-card" aria-labelledby="turn">
-      <h2 id="turn"></h2>
-      <p id="round-done" class="muted"></p>
-      <p id="money"></p>
-      <form id="pick-form" autocomplete="off" class="row" style="margin-bottom:10px">
-        <label for="player-id">Player ID</label>
-        <input id="player-id" type="text" inputmode="numeric">
-        <button id="pick-btn" type="submit" class="primary">Draft</button>
-      </form>
-      <p id="reveal"></p>
-      <div class="row">
-        <button id="next-btn" type="button">Next turn</button>
-        <button id="undo-btn" type="button" class="danger">Undo last pick</button>
-      </div>
-      <p id="pick-msg" class="err" role="status" style="margin-top:10px"></p>
-    </section>
+    <table id="board"></table>
 
-    <section class="card" id="clock-card" aria-labelledby="clock-title">
-      <h2 id="clock-title">Pick clock</h2>
-      <p id="clock" role="timer" aria-live="off">2:00</p>
-      <div class="row clock-buttons">
-        <button id="clock-toggle" type="button" class="primary">Start</button>
-        <button id="clock-reset" type="button" class="danger">Reset</button>
-      </div>
-    </section>
+        <h3>Trade players</h3>
+    <form id="trade-form" autocomplete="off">
+      Player ID <input id="trade-player-1" type="number"> for player ID <input id="trade-player-2" type="number">
+      <button type="submit">Trade</button>
+    </form>
+    <p id="trade-msg" class="err"></p>
+    <ul id="trades"></ul>
 
-    <section class="card" id="board-card" aria-label="Draft board">
-      <div class="table-wrap"><table id="board"></table></div>
-    </section>
+    <h3>Available players</h3>
+    <p>Click a row to fill in the ID.</p>
+    <p>Filter: <input id="search" type="text" placeholder="ID or position"></p>
+    <div id="list"><table id="players"></table></div>
 
-    <section class="card" id="trade-card" aria-labelledby="trade-title">
-      <h2 id="trade-title">Trade players</h2>
-      <form id="trade-form" autocomplete="off" class="row">
-        <label>Player ID <input id="trade-player-1" type="number"></label>
-        <label>for player ID <input id="trade-player-2" type="number"></label>
-        <button type="submit">Trade</button>
-      </form>
-      <p id="trade-msg" class="err" role="status" style="margin-top:10px"></p>
-      <ul id="trades"></ul>
-    </section>
-
-    <section class="card" id="avail-card" aria-labelledby="avail-title">
-      <h2 id="avail-title">Available players</h2>
-      <p class="muted">Click a row to fill in the ID.</p>
-      <label>Filter: <input id="search" type="text" placeholder="ID or position"></label>
-      <div class="table-wrap tall" id="list"><table id="players"></table></div>
-      <p style="margin:16px 0 0"><button id="new-draft" type="button" class="danger">New draft</button></p>
-    </section>
-
+    <p><button id="new-draft" type="button">New draft</button></p>
   </div>
-</div>
+
+  <!-- shows when there's no Spotify login yet -->
+  <div id="login" hidden>
+    <p id="login-message">Log in with a Spotify Premium account to play music here.</p>
+    <p><a href="/auth/login"><button type="button">Log in with Spotify</button></a></p>
+  </div>
+
+  <div id="player-box" hidden>
+    <p id="track">Nothing playing</p>
+    <p id="artist" class="info"></p>
+    <p><button id="prev" type="button" disabled>Previous</button>
+       <button id="toggle" type="button" disabled>Play</button>
+       <button id="next" type="button" disabled>Next</button></p>
+    <p id="player-msg" class="info">Connecting to Spotify...</p>
+  </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -557,95 +352,110 @@ async function restartClock() {
 $("clock-toggle").onclick = () => clockCall(clock.running ? "/timer/pause" : "/timer/start", "POST");
 $("clock-reset").onclick = () => clockCall("/timer/reset", "POST");
 
-/* ============================ Spotify player ============================ */
-(() => {
-  const PLAYER_NAME = "Draft Player";
-  const loginSection = document.getElementById("sp-login");
-  const playerSection = document.getElementById("sp-player");
-  const statusEl = document.getElementById("sp-status");
-  const coverEl = document.getElementById("sp-cover");
-  const trackEl = document.getElementById("sp-track");
-  const artistEl = document.getElementById("sp-artist");
-  const prevBtn = document.getElementById("sp-prev");
-  const toggleBtn = document.getElementById("sp-toggle");
-  const nextBtn = document.getElementById("sp-next");
-  const controls = [prevBtn, toggleBtn, nextBtn];
+// music state, the SDK updates it and showPlayer draws it, like the pick clock
+let music = { ready: false, paused: true, track: "", artist: "", message: "Connecting to Spotify...", error: false };
+let sdk = null;
 
-  function setStatus(message, isError = false) {
-    statusEl.textContent = message;
-    statusEl.title = message;
-    statusEl.classList.toggle("error", isError);
+function showPlayer() {
+  $("track").textContent = music.track || "Nothing playing";
+  $("artist").textContent = music.artist;
+  $("toggle").textContent = music.paused ? "Play" : "Pause";
+  $("player-msg").textContent = music.message;
+  $("player-msg").className = music.error ? "err" : "info";
+  for (const id of ["prev", "toggle", "next"]) $(id).disabled = !music.ready;
+}
+
+// one call for every button, same idea as clockCall
+function playerCall(action) {
+  if (!sdk) return;
+  if (action === "toggle") sdk.togglePlay();
+  else if (action === "prev") sdk.previousTrack();
+  else if (action === "next") sdk.nextTrack();
+}
+
+// the SDK asks for a token whenever it needs one, the server refreshes it if it expired
+async function fetchToken() {
+  const res = await fetch("/auth/token");
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.access_token;
+}
+
+function fail(message) {
+  music.message = message;
+  music.error = true;
+  showPlayer();
+}
+
+function startPlayer() {
+  // the SDK looks for this function name once its script has loaded
+  window.onSpotifyWebPlaybackSDKReady = () => {
+    sdk = new Spotify.Player({
+      name: PLAYER_NAME,
+      getOAuthToken: async (callback) => {
+        const token = await fetchToken();
+        if (token) callback(token);
+        else window.location.href = "/auth/login";
+      },
+      volume: 0.5,
+    });
+
+    sdk.addListener("ready", () => {
+      music.ready = true;
+      music.error = false;
+      music.message = "Connected. Open Spotify, click the Devices button, and choose " + PLAYER_NAME + ".";
+      showPlayer();
+    });
+    sdk.addListener("not_ready", () => {
+      music.ready = false;
+      fail("Lost connection to Spotify. Reload the page to reconnect.");
+    });
+    sdk.addListener("player_state_changed", (state) => {
+      if (!state) return;  // playback was moved to another device
+      const t = state.track_window.current_track;
+      music.track = t.name;
+      music.artist = t.artists.map((a) => a.name).join(", ");
+      music.paused = state.paused;
+      music.error = false;
+      music.message = state.paused ? "Paused" : "Playing";
+      showPlayer();
+    });
+    sdk.addListener("initialization_error", ({ message }) => fail("This browser can't play Spotify audio: " + message));
+    sdk.addListener("authentication_error", () => {
+      fail("Spotify login expired. Redirecting to log in...");
+      window.location.href = "/auth/login";
+    });
+    sdk.addListener("account_error", () => fail("Spotify Premium is required to play music in the browser."));
+    sdk.addListener("playback_error", ({ message }) => fail("Playback error: " + message));
+
+    sdk.connect();
+  };
+
+  const script = document.createElement("script");
+  script.src = "https://sdk.scdn.co/spotify-player.js";
+  script.async = true;
+  document.body.appendChild(script);
+}
+
+$("prev").onclick = () => playerCall("prev");
+$("toggle").onclick = () => playerCall("toggle");
+$("next").onclick = () => playerCall("next");
+
+// start
+(async () => {
+  let token = null;
+  try {
+    token = await fetchToken();
+  } catch (err) {
+    $("login-message").textContent = "Can't reach the server. Is python src/app.py running?";
   }
-
-  async function fetchToken() {
-    const res = await fetch("/auth/token");
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data.access_token;
+  if (token) {
+    $("player-box").hidden = false;
+    showPlayer();
+    startPlayer();
+  } else {
+    $("login").hidden = false;
   }
-
-  function startPlayer() {
-    window.onSpotifyWebPlaybackSDKReady = () => {
-      const player = new Spotify.Player({
-        name: PLAYER_NAME,
-        getOAuthToken: async (callback) => {
-          const token = await fetchToken();
-          if (token) callback(token);
-          else window.location.href = "/auth/login";
-        },
-        volume: 0.5,
-      });
-
-      player.addListener("ready", () => {
-        setStatus("Connected. Open Spotify, click the Devices button, and choose “" + PLAYER_NAME + "”.");
-        controls.forEach((b) => (b.disabled = false));
-      });
-      player.addListener("not_ready", () => {
-        setStatus("Lost connection to Spotify. Reload the page to reconnect.", true);
-        controls.forEach((b) => (b.disabled = true));
-      });
-      player.addListener("player_state_changed", (state) => {
-        if (!state) return;
-        const track = state.track_window.current_track;
-        trackEl.textContent = track.name;
-        artistEl.textContent = track.artists.map((a) => a.name).join(", ");
-        const image = track.album.images[0];
-        coverEl.hidden = !image;
-        if (image) coverEl.src = image.url;
-        toggleBtn.textContent = state.paused ? "Play" : "Pause";
-        setStatus(state.paused ? "Paused" : "Playing");
-      });
-      player.addListener("initialization_error", ({ message }) =>
-        setStatus("This browser can’t play Spotify audio: " + message, true));
-      player.addListener("authentication_error", () => {
-        setStatus("Spotify login expired. Redirecting to log in…", true);
-        window.location.href = "/auth/login";
-      });
-      player.addListener("account_error", () =>
-        setStatus("Spotify Premium is required to play music in the browser.", true));
-      player.addListener("playback_error", ({ message }) =>
-        setStatus("Playback error: " + message, true));
-
-      prevBtn.addEventListener("click", () => player.previousTrack());
-      toggleBtn.addEventListener("click", () => player.togglePlay());
-      nextBtn.addEventListener("click", () => player.nextTrack());
-      player.connect();
-    };
-
-    const script = document.createElement("script");
-    script.src = "https://sdk.scdn.co/spotify-player.js";
-    script.async = true;
-    document.body.appendChild(script);
-  }
-
-  async function init() {
-    let token = null;
-    try { token = await fetchToken(); }
-    catch (err) { document.getElementById("sp-login-message").textContent = "Can’t reach the server."; }
-    if (token) { playerSection.hidden = false; startPlayer(); }
-    else { loginSection.hidden = false; }
-  }
-  init();
 })();
 
 // start
