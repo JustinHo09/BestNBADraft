@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Best NBA Draft</title>
+<!--
+  draft board page, all the data comes from the routes listed at the top of app.py
+  Xavier can restyle whatever, just keep the fetch calls at the bottom
+-->
+<style>
+  :root {
+    --bg: #eef2f9;
+    --surface: #ffffff;
+    --text: #0f1b3d;
+    --muted: #51607f;
+    --accent: #1b3f95;          /* blue */
+    --accent-text: #ffffff;
+    --border: #c5d0e6;
+    --hover: #e3ebfa;
+    --alert: #c8102e;           /* red */
+    --alert-hover: #fdecef;
+    --green: #7be0a3;           /* light green: primary actions */
+    --green-hover: #66d492;
+    --green-text: #07351d;
+    --now: #fff6cc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  [hidden] { display: none !important; }
+
+  header { max-width: 1100px; margin: 0 auto; padding: 24px 20px 4px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  h1 {
+    display: inline-block;
+    font-size: 1.6rem;
+    margin: 0;
+    letter-spacing: -0.01em;
+    padding: 6px 14px;
+    border-radius: 10px;
+    border-left: 6px solid var(--alert);
+    border-bottom: 3px solid var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(6px);
+  }
+
+  .page { max-width: 1100px; margin: 0 auto; padding: 16px 20px 40px; }
+  #setup { max-width: 640px; }
+
+  /* the draft: turn + clock on top, then the board, trades and available players */
+  #draft {
+    display: grid;
+    gap: 20px;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-areas:
+      "turn  clock"
+      "board board"
+      "trade trade"
+      "avail avail";
+    align-items: start;
+  }
+  #turn-card  { grid-area: turn; }
+  #clock-card { grid-area: clock; }
+  #board-card { grid-area: board; }
+  #trade-card { grid-area: trade; }
+  #avail-card { grid-area: avail; }
+  @media (max-width: 860px) {
+    #draft {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "clock" "turn" "board" "trade" "avail";
+    }
+  }
+
+  .card {
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--border);
+    border-top: 5px solid var(--accent);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  #clock-card { border-top-color: var(--alert); text-align: center; }
+  .card h2 { font-size: 1rem; margin: 0 0 14px; color: var(--alert); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+  .card h2#turn { font-size: 1.25rem; text-transform: none; letter-spacing: 0; color: var(--accent); }
+  .card p { margin: 0 0 10px; }
+  .muted { color: var(--muted); }
+  .err { color: var(--alert); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+  button, .btn {
+    font: inherit;
+    font-weight: 600;
+    padding: 10px 16px;
+    min-width: 84px;
+    border-radius: 8px;
+    border: 1px solid var(--accent);
+    background: transparent;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+    text-align: center;
+  }
+  button:hover:not(:disabled), .btn:hover { background: var(--hover); }
+
+  /* Light green: main actions (Start draft, Draft, clock Start/Pause) */
+  button.primary { background: var(--green); border-color: var(--green); color: var(--green-text); }
+  button.primary:hover:not(:disabled) { background: var(--green-hover); border-color: var(--green-hover); }
+
+  /* Red: Reset, Undo, New draft */
+  button.danger { border-color: var(--alert); color: var(--alert); }
+  button.danger:hover:not(:disabled) { background: var(--alert-hover); }
+
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button:focus-visible, .btn:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  input[type=text], input[type=number] {
+    font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); color: var(--text); max-width: 100%;
+  }
+  input:disabled { opacity: 0.5; }
+  #cap { width: 160px; }
+  #player-id, #trade-player-1, #trade-player-2 { width: 110px; }
+  label { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  form.row label { margin: 0; }
+
+  /* ---------- Tables ---------- */
+  .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  .table-wrap.tall { max-height: 400px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+  th, td { padding: 9px 12px; text-align: left; white-space: nowrap; }
+  th { font-size: 0.8rem; color: var(--accent-text); background: var(--accent); text-transform: uppercase; letter-spacing: 0.05em; position: sticky; top: 0; }
+  tbody tr + tr td { border-top: 1px solid var(--border); }
+  tbody tr:nth-child(even) td { background: #f5f8fd; }
+
+  /* name a little bigger than the position and team under it */
+  .name { font-size: 1.05em; font-weight: 700; }
+  .info { color: var(--muted); font-size: 0.85em; }
+  #board th { position: static; white-space: normal; }
+  #board th .info { color: #dbe4fa; text-transform: none; letter-spacing: 0; }
+  #board td { white-space: normal; vertical-align: top; }
+  #board td + td { min-width: 140px; height: 48px; }
+  #board td.now { background: var(--now); }
+  #players tr[data-id] { cursor: pointer; }
+  #players tr[data-id]:hover td { background: var(--hover); }
+  #trades { margin: 10px 0 0; padding-left: 20px; }
+
+  /* ---------- Pick clock ---------- */
+  #clock {
+    font-size: clamp(3.5rem, 12vw, 5rem);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    margin: 4px 0 16px;
+    color: var(--accent);
+  }
+  #clock.err { color: var(--alert); }
+  .clock-buttons { justify-content: center; }
+</style>
+</head>
+<body>
+<div id="bg-image" aria-hidden="true"></div>
+
+<header>
+  <h1>Best NBA Draft</h1>
+  <a class="btn" href="/">Import players</a>
+</header>
+
+<div class="page">
+
+  <!-- shows before there's a draft (or after clicking New draft) -->
+  <section class="card" id="setup" aria-labelledby="setup-title" hidden>
+    <h2 id="setup-title">Start a draft</h2>
+    <p id="players-loaded" class="muted"></p>
+    <p>Teams (3 to 5):</p>
+    <div id="team-inputs"></div>
+    <div class="row" style="margin-bottom:14px">
+      <button id="add-team" type="button">Add team</button>
+      <button id="remove-team" type="button">Remove team</button>
+    </div>
+    <label>Salary cap per team: $<input id="cap" type="number" value="110000000"></label>
+    <div class="row">
+      <button id="start" type="button" class="primary">Start draft</button>
+      <button id="cancel" type="button">Cancel</button>
+    </div>
+    <p id="setup-msg" class="err" role="status" style="margin-top:10px"></p>
+  </section>
+
+  <!-- the draft itself -->
+  <div id="draft" hidden>
+
+    <section class="card" id="turn-card" aria-labelledby="turn">
+      <h2 id="turn"></h2>
+      <p id="round-done" class="muted"></p>
+      <p id="money"></p>
+      <form id="pick-form" autocomplete="off" class="row" style="margin-bottom:10px">
+        <label for="player-id">Player ID</label>
+        <input id="player-id" type="text" inputmode="numeric">
+        <button id="pick-btn" type="submit" class="primary">Draft</button>
+      </form>
+      <p id="reveal"></p>
+      <div class="row">
+        <button id="next-btn" type="button">Next turn</button>
+        <button id="undo-btn" type="button" class="danger">Undo last pick</button>
+      </div>
+      <p id="pick-msg" class="err" role="status" style="margin-top:10px"></p>
+    </section>
+
+    <section class="card" id="clock-card" aria-labelledby="clock-title">
+      <h2 id="clock-title">Pick clock</h2>
+      <p id="clock" role="timer" aria-live="off">2:00</p>
+      <div class="row clock-buttons">
+        <button id="clock-toggle" type="button" class="primary">Start</button>
+        <button id="clock-reset" type="button" class="danger">Reset</button>
+      </div>
+    </section>
+
+    <section class="card" id="board-card" aria-label="Draft board">
+      <div class="table-wrap"><table id="board"></table></div>
+    </section>
+
+    <section class="card" id="trade-card" aria-labelledby="trade-title">
+      <h2 id="trade-title">Trade players</h2>
+      <form id="trade-form" autocomplete="off" class="row">
+        <label>Player ID <input id="trade-player-1" type="number"></label>
+        <label>for player ID <input id="trade-player-2" type="number"></label>
+        <button type="submit">Trade</button>
+      </form>
+      <p id="trade-msg" class="err" role="status" style="margin-top:10px"></p>
+      <ul id="trades"></ul>
+    </section>
+
+    <section class="card" id="avail-card" aria-labelledby="avail-title">
+      <h2 id="avail-title">Available players</h2>
+      <p class="muted">Click a row to fill in the ID.</p>
+      <label>Filter: <input id="search" type="text" placeholder="ID or position"></label>
+      <div class="table-wrap tall" id="list"><table id="players"></table></div>
+      <p style="margin:16px 0 0"><button id="new-draft" type="button" class="danger">New draft</button></p>
+    </section>
+
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let state = null;
+let available = [];
+let setupOpen = false;
+
+// helpers
+function money(n) {
+  if (n === null || n === undefined) return "N/A";
+  if (n >= 1000000) return "$" + (n / 1000000).toFixed(1) + "M";
+  return "$" + n.toLocaleString();
+}
+
+// 2TM / 3TM in the file means he played for 2 or 3 teams that season
+function teamName(team) {
+  const m = /^(\d)TM$/.exec(team || "");
+  return m ? m[1] + " teams" : team;
+}
+
+function esc(text) {
+  const div = document.createElement("div");
+  div.textContent = text ?? "";
+  return div.innerHTML;
+}
+
+async function api(path, body) {
+  const options = body === undefined ? {} :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  try {
+    const res = await fetch(path, options);
+    return await res.json();
+  } catch (err) {
+    return { ok: false, message: "Can't reach the server. Is python src/app.py running?" };
+  }
+}
+
+// loading
+async function refresh() {
+  const data = await api("/api/draft");
+  if (!data.ok) { $("pick-msg").textContent = data.message; return; }
+  state = data;
+  show();
+}
+
+async function loadAvailable() {
+  const data = await api("/api/players/available");
+  available = data.ok ? data.players : [];
+  showAvailable();
+}
+
+// showing everything on the page
+function show() {
+  const started = state.started && !setupOpen;
+  $("setup").hidden = started;
+  $("draft").hidden = !started;
+  $("cancel").hidden = !state.started;
+  $("players-loaded").innerHTML = state.players_loaded
+    ? state.players_loaded + " players loaded."
+    : 'No players loaded yet. <a href="/">Import a player file</a> first.';
+  if (started) { showTurn(); showBoard(); showTrades(); }
+}
+
+function showTurn() {
+  const d = state.draft;
+  $("undo-btn").disabled = d.picks.length == 0;
+  // show how many players have been drafted once a round is done
+  if (d.is_over) {
+    $("round-done").textContent = "All " + d.picks.length + " players drafted.";
+  } else if (d.round > 1) {
+    $("round-done").textContent = "Round " + (d.round - 1) + " is done, " + d.picks.length + " players drafted so far.";
+  } else {
+    $("round-done").textContent = "";
+  }
+  if (d.is_over) {
+    $("turn").textContent = "Draft is over";
+    $("money").textContent = "";
+    $("reveal").textContent = "";
+    $("pick-form").hidden = $("next-btn").hidden = true;
+    return;
+  }
+  $("pick-form").hidden = $("next-btn").hidden = false;
+
+  const group = d.groups.find((g) => g.id === d.group_id);
+
+  $("turn").textContent = "Round " + d.round + ", pick " + d.pick_number + ": " + d.group_name + "'s turn";
+  $("money").textContent = money(group.money_left) + " left of " + money(group.salary_cap);
+
+  // after a pick turn on Next turn, before a pick only the ID box works
+  // no name here, it waits until the round is done
+  const pick = d.picks.find((p) => p.pick_number === d.pick_number);
+  $("player-id").disabled = $("pick-btn").disabled = !!pick;
+  $("next-btn").disabled = !pick;
+    $("reveal").textContent = pick
+    ? d.group_name + " picked " + pick.name + " (ID " + pick.player_id + ")."
+    : "";
+}
+
+function showBoard() {
+  const d = state.draft;
+  const picks = {};
+  for (const p of d.picks) picks[p.round + "-" + p.slot_seat] = p;
+
+  let html = "<tr><th>Round</th>";
+  for (const g of d.groups) html += `<th>${esc(g.name)}<br><span class="info">${money(g.money_left)} left</span></th>`;
+  html += "</tr>";
+  for (let r = 1; r <= d.num_rounds; r++) {
+    html += `<tr><td>${r}</td>`;
+    for (const g of d.groups) {
+      const p = picks[r + "-" + g.seat];
+      const now = !d.is_over && d.round === r && d.seat === g.seat;
+      const num = (r - 1) * d.groups.length + (r % 2 ? g.seat : d.groups.length - g.seat + 1);
+      html += `<td class="${now ? "now" : ""}">#${num}<br>`;
+      if (p) html += `<span class="name">${esc(p.name)}</span><br><span class="info">ID ${p.player_id}, ${esc(p.position)}, ${esc(teamName(p.team))}</span>`;
+      html += "</td>";
+    }
+    html += "</tr>";
+  }
+  $("board").innerHTML = html;
+}
+function groupName(id) {
+  return state.draft.groups.find((g) => g.id === id).name;
+}
+
+function showTrades() {
+  const d = state.draft;
+  $("trades").innerHTML = d.trades.map((t) =>
+    `<li>${esc(groupName(t.group_1))} #${t.pick_1} and ${esc(groupName(t.group_2))} #${t.pick_2} swapped players</li>`).join("");
+}
+
+function showAvailable() {
+  const q = $("search").value.trim().toLowerCase();
+  let html = "<tr><th>ID</th><th>Pos</th><th>G</th><th>PTS</th><th>REB</th><th>AST</th><th>Salary</th></tr>";
+  for (const p of available) {
+    if (q && !String(p.id).startsWith(q) && String(p.position).toLowerCase() !== q) continue;
+    html += `<tr data-id="${p.id}"><td>${p.id}</td><td>${esc(p.position)}</td><td>${p.g ?? "N/A"}</td>` +
+            `<td>${p.pts ?? "N/A"}</td><td>${p.trb ?? "N/A"}</td><td>${p.ast ?? "N/A"}</td><td>${money(p.salary)}</td></tr>`;
+  }
+  $("players").innerHTML = html;
+}
+
+// setup
+function teamInputs(names) {
+  $("team-inputs").innerHTML = names.map((n, i) =>
+    `<p>Team ${i + 1}: <input type="text" value="${esc(n)}" maxlength="40"></p>`).join("");
+  $("add-team").disabled = names.length >= 5;
+  $("remove-team").disabled = names.length <= 3;
+}
+function teamNames() { return [...$("team-inputs").querySelectorAll("input")].map((i) => i.value); }
+
+$("add-team").onclick = () => { const n = teamNames(); teamInputs([...n, "Team " + (n.length + 1)]); };
+$("remove-team").onclick = () => teamInputs(teamNames().slice(0, -1));
+
+$("start").onclick = async () => {
+  $("setup-msg").textContent = "";
+  const data = await api("/api/draft/new", { group_names: teamNames(), salary_cap: Number($("cap").value) });
+  if (!data.ok) { $("setup-msg").textContent = data.message; return; }
+  setupOpen = false;
+  await refresh();
+  await loadAvailable();
+  $("player-id").focus();
+};
+
+// nothing gets cleared until Start draft is clicked, Cancel goes back to the board
+$("new-draft").onclick = () => {
+  setupOpen = true;
+  teamInputs(state.draft.groups.map((g) => g.name));
+  show();
+};
+$("cancel").onclick = () => { setupOpen = false; show(); };
+
+// making picks
+$("pick-form").onsubmit = async (e) => {
+  e.preventDefault();
+  $("pick-msg").textContent = "";
+  const id = $("player-id").value.trim();
+  if (!id) { $("pick-msg").textContent = "Enter a player ID."; return; }
+  const data = await api("/api/draft/pick", { player_id: id });
+  if (!data.ok) { $("pick-msg").textContent = data.message; return; }
+  $("player-id").value = "";
+  state.draft = data.draft;
+  show();
+
+  // so the timer stops once a pick has been made
+  clockCall("/timer/pause", "POST")
+  loadAvailable();
+  $("next-btn").focus();  // so hitting Enter again goes to the next turn
+};
+
+$("next-btn").onclick = async () => {
+  $("pick-msg").textContent = "";
+  const data = await api("/api/draft/next", {});
+  if (!data.ok) { $("pick-msg").textContent = data.message; return; }
+  state.draft = data.draft;
+  show();
+  restartClock();
+  $("player-id").focus();
+};
+
+
+$("undo-btn").onclick = async () =>{
+  $("pick-msg").textContent = "";
+  const data = await api("api/draft/undo", {});
+  if (!data.ok) { $("pick-msg").textContent = data.message; return; }
+  state.draft = data.draft;
+  show();
+  loadAvailable();
+}
+
+$("trade-form").onsubmit = async (e) => {
+  e.preventDefault();
+  $("trade-msg").textContent = "";
+  const data = await api("/api/draft/trade", {
+    player_1: $("trade-player-1").value,
+    player_2: $("trade-player-2").value,
+  });
+  if (!data.ok) { $("trade-msg").textContent = data.message; return; }
+  $("trade-player-1").value = $("trade-player-2").value = "";
+  state.draft = data.draft;
+  show();
+};
+
+$("search").oninput = showAvailable;
+$("players").onclick = (e) => {
+  const row = e.target.closest("tr[data-id]");
+  if (!row || $("player-id").disabled) return;
+  $("player-id").value = row.dataset.id;
+  $("player-id").focus();
+};
+
+// pick clock, timer.py keeps the time and the page counts down between button clicks
+let clock = { remaining: 120, running: false, finished: false, total: 120 };
+let clockSynced = Date.now();
+
+function showClock() {
+  // count down in the browser from the last server answer
+  let left = clock.remaining;
+  if (clock.running) left = Math.max(0, left - Math.floor((Date.now() - clockSynced) / 1000));
+  const done = clock.finished || left === 0;
+  $("clock").textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  $("clock").classList.toggle("err", done);
+  $("clock-toggle").textContent = clock.running && !done ? "Pause" : "Start";
+  $("clock-toggle").disabled = done;
+}
+
+async function clockCall(path, method) {
+  try {
+    const res = await fetch(path, { method });
+    clock = await res.json();
+    clockSynced = Date.now();
+  } catch (err) {
+    return;
+  }
+  showClock();
+}
+
+// a new turn gets a full clock
+async function restartClock() {
+  await clockCall("/timer/reset", "POST");
+  await clockCall("/timer/start", "POST");
+}
+
+$("clock-toggle").onclick = () => clockCall(clock.running ? "/timer/pause" : "/timer/start", "POST");
+$("clock-reset").onclick = () => clockCall("/timer/reset", "POST");
+
+// start
+teamInputs(["Team 1", "Team 2", "Team 3"]);
+refresh().then(loadAvailable);
+clockCall("/timer/state", "GET");
+setInterval(showClock, 250);
+</script>
+</body>
+</html>
