@@ -7,12 +7,13 @@ from flask import Blueprint, jsonify, send_from_directory
 
 HERE = Path(__file__).parent
 
+
 class Timer:
 
-    def __init__(self, seconds = 120):
+    def __init__(self, seconds=120):
         self.total = seconds
-        self._remaining = float(seconds) # time left as of the last pause/reset
-        self._started_at = None # None means not running
+        self._remaining = float(seconds)  # time left as of the last pause/reset
+        self._started_at = None  # None means not running
         self._lock = threading.Lock()  # Flask can handle requests on several threads
 
     def _time_left(self):
@@ -23,13 +24,13 @@ class Timer:
 
     def start(self):
         with self._lock:
-            if self._started_at is not None and self._remaining > 0:
+            if self._started_at is None and self._remaining > 0:
                 self._started_at = time.monotonic()
 
     def pause(self):
         with self._lock:
-            if self._started_at is None:
-                self._remaining = float(self.total)
+            if self._started_at is not None:
+                self._remaining = self._time_left()
                 self._started_at = None
 
     def reset(self):
@@ -42,7 +43,7 @@ class Timer:
             left = self._time_left()
             finished = left <= 0
             if finished:
-                self._remaining -= 0.0
+                self._remaining = 0.0
                 self._started_at = None
             return {
                 "ok": True,
@@ -52,12 +53,16 @@ class Timer:
                 "total": self.total,
             }
 
+
+# one clock for the whole app
 timer = Timer(seconds=120)
 timer_bp = Blueprint("timer", __name__)
 
-@timer_bp.route("/timer")
+
+@timer_bp.get("/timer")
 def timer_page():
-    return send_from_directory(HERE, "upload.html")
+    return send_from_directory(HERE, "timer.html")
+
 
 @timer_bp.get("/timer/state")
 def timer_state():
@@ -80,8 +85,3 @@ def timer_pause():
 def timer_reset():
     timer.reset()
     return jsonify(timer.state())
-
-
-
-
-

@@ -19,6 +19,7 @@
 </style>
 </head>
 <body>
+  <p><a href="/draft">Go to the draft board</a></p>
   <h1>Import players</h1>
   <div id="drop">Drop a .csv or .xlsx file here, or click to choose one</div>
   <input id="picker" type="file" accept=".csv,.xlsx" hidden>
@@ -63,6 +64,7 @@
     result.className = ok === true ? "ok" : ok === false ? "err" : "";
     result.textContent = message + warnings.map((w) => "\n- " + w).join("");
   }
+
 </script>
 </body>
 </html>

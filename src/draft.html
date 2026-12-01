@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Best NBA Draft</title>
+<!--
+  draft board page, all the data comes from the routes listed at the top of app.py
+  Xavier can restyle whatever, just keep the fetch calls at the bottom
+-->
+<style>
+  body { font-family: system-ui, sans-serif; margin: 20px; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #eee; }
+  /* name a little bigger than the position and team under it */
+  .name { font-size: 1.1em; font-weight: bold; }
+  .info { color: #555; font-size: 0.85em; }
+  .now { background: #fff6cc; }
+  .err { color: #b00020; }
+  #board td + td { min-width: 140px; height: 40px; }
+  #list { max-height: 400px; overflow-y: auto; display: inline-block; }
+  #clock {font-size: 2em; font-weight: bold; margin: 0;}
+</style>
+</head>
+<body>
+  <p><a href="/">Import players</a></p>
+  <h1>Best NBA Draft</h1>
+
+  <!-- shows before there's a draft (or after clicking New draft) -->
+  <div id="setup" hidden>
+    <h2>Start a draft</h2>
+    <p id="players-loaded"></p>
+    <p>Teams (3 to 5):</p>
+    <div id="team-inputs"></div>
+    <p><button id="add-team" type="button">Add team</button> <button id="remove-team" type="button">Remove team</button></p>
+    <p>Salary cap per team: $<input id="cap" type="number" value="110000000"></p>
+    <button id="start" type="button">Start draft</button> <button id="cancel" type="button">Cancel</button>
+    <p id="setup-msg" class="err"></p>
+  </div>
+
+  <!-- the draft itself -->
+  <div id="draft" hidden>
+    <h2 id="turn"></h2>
+    <p id="clock">2:00</p>
+    <p><button id="clock-toggle" type="button">Start</button> <button id="clock-reset" type="button">Reset</button></p>
+    <p id="round-done"></p>
+    <p id="money"></p>
+    <form id="pick-form" autocomplete="off">
+      Player ID: <input id="player-id" type="text" inputmode="numeric">
+      <button id="pick-btn" type="submit">Draft</button>
+    </form>
+    <p id="reveal"></p>
+    <button id="next-btn" type="button">Next turn</button>
+    <button id="undo-btn" type="button">Undo last pick</button>
+    <p id="pick-msg" class="err"></p>
+
+    <table id="board"></table>
+
+        <h3>Trade players</h3>
+    <form id="trade-form" autocomplete="off">
+      Player ID <input id="trade-player-1" type="number"> for player ID <input id="trade-player-2" type="number">
+      <button type="submit">Trade</button>
+    </form>
+    <p id="trade-msg" class="err"></p>
+    <ul id="trades"></ul>
+
+    <h3>Available players</h3>
+    <p>Click a row to fill in the ID.</p>
+    <p>Filter: <input id="search" type="text" placeholder="ID or position"></p>
+    <div id="list"><table id="players"></table></div>
+
+    <p><button id="new-draft" type="button">New draft</button></p>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let state = null;
+let available = [];
+let setupOpen = false;
+
+// helpers
+function money(n) {
+  if (n === null || n === undefined) return "N/A";
+  if (n >= 1000000) return "$" + (n / 1000000).toFixed(1) + "M";
+  return "$" + n.toLocaleString();
+}
+
+// 2TM / 3TM in the file means he played for 2 or 3 teams that season
+function teamName(team) {
+  const m = /^(\d)TM$/.exec(team || "");
+  return m ? m[1] + " teams" : team;
+}
+
+function esc(text) {
+  const div = document.createElement("div");
+  div.textContent = text ?? "";
+  return div.innerHTML;
+}
+
+async function api(path, body) {
+  const options = body === undefined ? {} :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  try {
+    const res = await fetch(path, options);
+    return await res.json();
+  } catch (err) {
+    return { ok: false, message: "Can't reach the server. Is python src/app.py running?" };
+  }
+}
+
+// loading
+async function refresh() {
+  const data = await api("/api/draft");
+  if (!data.ok) { $("pick-msg").textContent = data.message; return; }
+  state = data;
+  show();
+}
+
+async function loadAvailable() {
+  const data = await api("/api/players/available");
+  available = data.ok ? data.players : [];
+  showAvailable();
+}
+
+// showing everything on the page
+function show() {
+  const started = state.started && !setupOpen;
+  $("setup").hidden = started;
+  $("draft").hidden = !started;
+  $("cancel").hidden = !state.started;
+  $("players-loaded").innerHTML = state.players_loaded
+    ? state.players_loaded + " players loaded."
+    : 'No players loaded yet. <a href="/">Import a player file</a> first.';
+  if (started) { showTurn(); showBoard(); showTrades(); }
+}
+
+function showTurn() {
+  const d = state.draft;
+  $("undo-btn").disabled = d.picks.length == 0;
+  // show how many players have been drafted once a round is done
+  if (d.is_over) {
+    $("round-done").textContent = "All " + d.picks.length + " players drafted.";
+  } else if (d.round > 1) {
+    $("round-done").textContent = "Round " + (d.round - 1) + " is done, " + d.picks.length + " players drafted so far.";
+  } else {
+    $("round-done").textContent = "";
+  }
+  if (d.is_over) {
+    $("turn").textContent = "Draft is over";
+    $("money").textContent = "";
+    $("reveal").textContent = "";
+    $("pick-form").hidden = $("next-btn").hidden = true;
+    return;
+  }
+  $("pick-form").hidden = $("next-btn").hidden = false;
+
+  const group = d.groups.find((g) => g.id === d.group_id);
+
+  $("turn").textContent = "Round " + d.round + ", pick " + d.pick_number + ": " + d.group_name + "'s turn";
+  $("money").textContent = money(group.money_left) + " left of " + money(group.salary_cap);
+
+  // after a pick turn on Next turn, before a pick only the ID box works
+  // no name here, it waits until the round is done
+  const pick = d.picks.find((p) => p.pick_number === d.pick_number);
+  $("player-id").disabled = $("pick-btn").disabled = !!pick;
+  $("next-btn").disabled = !pick;
+    $("reveal").textContent = pick
+    ? d.group_name + " picked " + pick.name + " (ID " + pick.player_id + ")."
+    : "";
+}
+
+function showBoard() {
+  const d = state.draft;
+  const picks = {};
+  for (const p of d.picks) picks[p.round + "-" + p.slot_seat] = p;
+
+  let html = "<tr><th>Round</th>";
+  for (const g of d.groups) html += `<th>${esc(g.name)}<br><span class="info">${money(g.money_left)} left</span></th>`;
+  html += "</tr>";
+  for (let r = 1; r <= d.num_rounds; r++) {
+    html += `<tr><td>${r}</td>`;
+    for (const g of d.groups) {
+      const p = picks[r + "-" + g.seat];
+      const now = !d.is_over && d.round === r && d.seat === g.seat;
+      const num = (r - 1) * d.groups.length + (r % 2 ? g.seat : d.groups.length - g.seat + 1);
+      html += `<td class="${now ? "now" : ""}">#${num}<br>`;
+      if (p) html += `<span class="name">${esc(p.name)}</span><br><span class="info">ID ${p.player_id}, ${esc(p.position)}, ${esc(teamName(p.team))}</span>`;
+      html += "</td>";
+    }
+    html += "</tr>";
+  }
+  $("board").innerHTML = html;
+}
+function groupName(id) {
+  return state.draft.groups.find((g) => g.id === id).name;
+}
+
+function showTrades() {
+  const d = state.draft;
+  $("trades").innerHTML = d.trades.map((t) =>
+    `<li>${esc(groupName(t.group_1))} #${t.pick_1} and ${esc(groupName(t.group_2))} #${t.pick_2} swapped players</li>`).join("");
+}
+
+function showAvailable() {
+  const q = $("search").value.trim().toLowerCase();
+  let html = "<tr><th>ID</th><th>Pos</th><th>G</th><th>PTS</th><th>REB</th><th>AST</th><th>Salary</th></tr>";
+  for (const p of available) {
+    if (q && !String(p.id).startsWith(q) && String(p.position).toLowerCase() !== q) continue;
+    html += `<tr data-id="${p.id}"><td>${p.id}</td><td>${esc(p.position)}</td><td>${p.g ?? "N/A"}</td>` +
+            `<td>${p.pts ?? "N/A"}</td><td>${p.trb ?? "N/A"}</td><td>${p.ast ?? "N/A"}</td><td>${money(p.salary)}</td></tr>`;
+  }
+  $("players").innerHTML = html;
+}
+
+// setup
+function teamInputs(names) {
+  $("team-inputs").innerHTML = names.map((n, i) =>
+    `<p>Team ${i + 1}: <input type="text" value="${esc(n)}" maxlength="40"></p>`).join("");
+  $("add-team").disabled = names.length >= 5;
+  $("remove-team").disabled = names.length <= 3;
+}
+function teamNames() { return [...$("team-inputs").querySelectorAll("input")].map((i) => i.value); }
+
+$("add-team").onclick = () => { const n = teamNames(); teamInputs([...n, "Team " + (n.length + 1)]); };
+$("remove-team").onclick = () => teamInputs(teamNames().slice(0, -1));
+
+$("start").onclick = async () => {
+  $("setup-msg").textContent = "";
+  const data = await api("/api/draft/new", { group_names: teamNames(), salary_cap: Number($("cap").value) });
+  if (!data.ok) { $("setup-msg").textContent = data.message; return; }
+  setupOpen = false;
+  await refresh();
+  await loadAvailable();
+  $("player-id").focus();
+};
+
+// nothing gets cleared until Start draft is clicked, Cancel goes back to the board
+$("new-draft").onclick = () => {
+  setupOpen = true;
+  teamInputs(state.draft.groups.map((g) => g.name));
+  show();
+};
+$("cancel").onclick = () => { setupOpen = false; show(); };
+
+// making picks
+$("pick-form").onsubmit = async (e) => {
+  e.preventDefault();
+  $("pick-msg").textContent = "";
+  const id = $("player-id").value.trim();
+  if (!id) { $("pick-msg").textContent = "Enter a player ID."; return; }
+  const data = await api("/api/draft/pick", { player_id: id });
+  if (!data.ok) { $("pick-msg").textContent = data.message; return; }
+  $("player-id").value = "";
+  state.draft = data.draft;
+  show();
+
+  // so the timer stops once a pick has been made
+  clockCall("/timer/pause", "POST")
+  loadAvailable();
+  $("next-btn").focus();  // so hitting Enter again goes to the next turn
+};
+
+$("next-btn").onclick = async () => {
+  $("pick-msg").textContent = "";
+  const data = await api("/api/draft/next", {});
+  if (!data.ok) { $("pick-msg").textContent = data.message; return; }
+  state.draft = data.draft;
+  show();
+  restartClock();
+  $("player-id").focus();
+};
+
+
+$("undo-btn").onclick = async () =>{
+  $("pick-msg").textContent = "";
+  const data = await api("api/draft/undo", {});
+  if (!data.ok) { $("pick-msg").textContent = data.message; return; }
+  state.draft = data.draft;
+  show();
+  loadAvailable();
+}
+
+$("trade-form").onsubmit = async (e) => {
+  e.preventDefault();
+  $("trade-msg").textContent = "";
+  const data = await api("/api/draft/trade", {
+    player_1: $("trade-player-1").value,
+    player_2: $("trade-player-2").value,
+  });
+  if (!data.ok) { $("trade-msg").textContent = data.message; return; }
+  $("trade-player-1").value = $("trade-player-2").value = "";
+  state.draft = data.draft;
+  show();
+};
+
+$("search").oninput = showAvailable;
+$("players").onclick = (e) => {
+  const row = e.target.closest("tr[data-id]");
+  if (!row || $("player-id").disabled) return;
+  $("player-id").value = row.dataset.id;
+  $("player-id").focus();
+};
+
+// pick clock, timer.py keeps the time and the page counts down between button clicks
+let clock = { remaining: 120, running: false, finished: false, total: 120 };
+let clockSynced = Date.now();
+
+function showClock() {
+  // count down in the browser from the last server answer
+  let left = clock.remaining;
+  if (clock.running) left = Math.max(0, left - Math.floor((Date.now() - clockSynced) / 1000));
+  const done = clock.finished || left === 0;
+  $("clock").textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  $("clock").classList.toggle("err", done);
+  $("clock-toggle").textContent = clock.running && !done ? "Pause" : "Start";
+  $("clock-toggle").disabled = done;
+}
+
+async function clockCall(path, method) {
+  try {
+    const res = await fetch(path, { method });
+    clock = await res.json();
+    clockSynced = Date.now();
+  } catch (err) {
+    return;
+  }
+  showClock();
+}
+
+// a new turn gets a full clock
+async function restartClock() {
+  await clockCall("/timer/reset", "POST");
+  await clockCall("/timer/start", "POST");
+}
+
+$("clock-toggle").onclick = () => clockCall(clock.running ? "/timer/pause" : "/timer/start", "POST");
+$("clock-reset").onclick = () => clockCall("/timer/reset", "POST");
+
+// start
+teamInputs(["Team 1", "Team 2", "Team 3"]);
+refresh().then(loadAvailable);
+clockCall("/timer/state", "GET");
+setInterval(showClock, 250);
+</script>
+</body>
+</html>
