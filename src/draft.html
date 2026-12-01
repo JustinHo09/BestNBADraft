@@ -9,31 +9,243 @@
   Xavier can restyle whatever, just keep the fetch calls at the bottom
 -->
 <style>
+  :root {
+    --bg: #eef2f9;
+    --surface: #ffffff;
+    --text: #0f1b3d;
+    --muted: #51607f;
+    --accent: #1b3f95;          /* blue */
+    --accent-text: #ffffff;
+    --border: #c5d0e6;
+    --hover: #e3ebfa;
+    --alert: #c8102e;           /* red */
+    --alert-hover: #fdecef;
+    --green: #7be0a3;           /* light green: primary actions */
+    --green-hover: #66d492;
+    --green-text: #07351d;
+    --now: #fff6cc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  [hidden] { display: none !important; }
+
+  header { max-width: 1100px; margin: 0 auto; padding: 24px 20px 4px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  h1 {
+    display: inline-block;
+    font-size: 1.6rem;
+    margin: 0;
+    letter-spacing: -0.01em;
+    padding: 6px 14px;
+    border-radius: 10px;
+    border-left: 6px solid var(--alert);
+    border-bottom: 3px solid var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(6px);
+  }
+
+  .page { max-width: 1100px; margin: 0 auto; padding: 16px 20px 40px; }
+  #setup { max-width: 640px; }
+
+  /* the draft: turn + clock on top, then the board, trades and available players */
+  #draft {
+    display: grid;
+    gap: 20px;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-areas:
+      "turn  clock"
+      "board board"
+      "trade trade"
+      "avail avail";
+    align-items: start;
+  }
+  #turn-card  { grid-area: turn; }
+  #clock-card { grid-area: clock; }
+  #board-card { grid-area: board; }
+  #trade-card { grid-area: trade; }
+  #avail-card { grid-area: avail; }
+  @media (max-width: 860px) {
+    #draft {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "clock" "turn" "board" "trade" "avail";
+    }
+  }
+
+  .card {
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--border);
+    border-top: 5px solid var(--accent);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  #clock-card { border-top-color: var(--alert); text-align: center; }
+  .card h2 { font-size: 1rem; margin: 0 0 14px; color: var(--alert); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+  .card h2#turn { font-size: 1.25rem; text-transform: none; letter-spacing: 0; color: var(--accent); }
+  .card p { margin: 0 0 10px; }
+  .muted { color: var(--muted); }
+  .err { color: var(--alert); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+  button, .btn {
+    font: inherit;
+    font-weight: 600;
+    padding: 10px 16px;
+    min-width: 84px;
+    border-radius: 8px;
+    border: 1px solid var(--accent);
+    background: transparent;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+    text-align: center;
+  }
+  button:hover:not(:disabled), .btn:hover { background: var(--hover); }
+
+  /* Light green: main actions (Start draft, Draft, clock Start/Pause) */
+  button.primary { background: var(--green); border-color: var(--green); color: var(--green-text); }
+  button.primary:hover:not(:disabled) { background: var(--green-hover); border-color: var(--green-hover); }
+
+  /* Red: Reset, Undo, New draft */
+  button.danger { border-color: var(--alert); color: var(--alert); }
+  button.danger:hover:not(:disabled) { background: var(--alert-hover); }
+
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button:focus-visible, .btn:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  input[type=text], input[type=number] {
+    font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); color: var(--text); max-width: 100%;
+  }
+  input:disabled { opacity: 0.5; }
+  #cap { width: 160px; }
+  #player-id, #trade-player-1, #trade-player-2 { width: 110px; }
+  label { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  form.row label { margin: 0; }
+
+  /* ---------- Tables ---------- */
+  .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  .table-wrap.tall { max-height: 400px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+  th, td { padding: 9px 12px; text-align: left; white-space: nowrap; }
+  th { font-size: 0.8rem; color: var(--accent-text); background: var(--accent); text-transform: uppercase; letter-spacing: 0.05em; position: sticky; top: 0; }
+  tbody tr + tr td { border-top: 1px solid var(--border); }
+  tbody tr:nth-child(even) td { background: #f5f8fd; }
+
   /* name a little bigger than the position and team under it */
+  .name { font-size: 1.05em; font-weight: 700; }
+  .info { color: var(--muted); font-size: 0.85em; }
+  #board th { position: static; white-space: normal; }
+  #board th .info { color: #dbe4fa; text-transform: none; letter-spacing: 0; }
+  #board td { white-space: normal; vertical-align: top; }
+  #board td + td { min-width: 140px; height: 48px; }
+  #board td.now { background: var(--now); }
+  #players tr[data-id] { cursor: pointer; }
+  #players tr[data-id]:hover td { background: var(--hover); }
+  #trades { margin: 10px 0 0; padding-left: 20px; }
+
+  /* ---------- Pick clock ---------- */
+  #clock {
+    font-size: clamp(3.5rem, 12vw, 5rem);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    margin: 4px 0 16px;
+    color: var(--accent);
+  }
+  #clock.err { color: var(--alert); }
+  .clock-buttons { justify-content: center; }
 </style>
 </head>
 <body>
+<div id="bg-image" aria-hidden="true"></div>
+
+<header>
   <h1>Best NBA Draft</h1>
+  <a class="btn" href="/">Import players</a>
+</header>
+
+<div class="page">
 
   <!-- shows before there's a draft (or after clicking New draft) -->
+  <section class="card" id="setup" aria-labelledby="setup-title" hidden>
+    <h2 id="setup-title">Start a draft</h2>
+    <p id="players-loaded" class="muted"></p>
     <p>Teams (3 to 5):</p>
     <div id="team-inputs"></div>
+    <div class="row" style="margin-bottom:14px">
+      <button id="add-team" type="button">Add team</button>
+      <button id="remove-team" type="button">Remove team</button>
     </div>
+    <label>Salary cap per team: $<input id="cap" type="number" value="110000000"></label>
+    <div class="row">
+      <button id="start" type="button" class="primary">Start draft</button>
+      <button id="cancel" type="button">Cancel</button>
+    </div>
+    <p id="setup-msg" class="err" role="status" style="margin-top:10px"></p>
+  </section>
 
   <!-- the draft itself -->
   <div id="draft" hidden>
+
+    <section class="card" id="turn-card" aria-labelledby="turn">
       <h2 id="turn"></h2>
+      <p id="round-done" class="muted"></p>
       <p id="money"></p>
+      <form id="pick-form" autocomplete="off" class="row" style="margin-bottom:10px">
+        <label for="player-id">Player ID</label>
+        <input id="player-id" type="text" inputmode="numeric">
+        <button id="pick-btn" type="submit" class="primary">Draft</button>
       </form>
       <p id="reveal"></p>
+      <div class="row">
         <button id="next-btn" type="button">Next turn</button>
+        <button id="undo-btn" type="button" class="danger">Undo last pick</button>
+      </div>
+      <p id="pick-msg" class="err" role="status" style="margin-top:10px"></p>
+    </section>
 
+    <section class="card" id="clock-card" aria-labelledby="clock-title">
+      <h2 id="clock-title">Pick clock</h2>
+      <p id="clock" role="timer" aria-live="off">2:00</p>
+      <div class="row clock-buttons">
+        <button id="clock-toggle" type="button" class="primary">Start</button>
+        <button id="clock-reset" type="button" class="danger">Reset</button>
+      </div>
+    </section>
 
+    <section class="card" id="board-card" aria-label="Draft board">
+      <div class="table-wrap"><table id="board"></table></div>
+    </section>
+
+    <section class="card" id="trade-card" aria-labelledby="trade-title">
+      <h2 id="trade-title">Trade players</h2>
+      <form id="trade-form" autocomplete="off" class="row">
+        <label>Player ID <input id="trade-player-1" type="number"></label>
+        <label>for player ID <input id="trade-player-2" type="number"></label>
         <button type="submit">Trade</button>
       </form>
+      <p id="trade-msg" class="err" role="status" style="margin-top:10px"></p>
       <ul id="trades"></ul>
+    </section>
 
+    <section class="card" id="avail-card" aria-labelledby="avail-title">
+      <h2 id="avail-title">Available players</h2>
+      <p class="muted">Click a row to fill in the ID.</p>
+      <label>Filter: <input id="search" type="text" placeholder="ID or position"></label>
+      <div class="table-wrap tall" id="list"><table id="players"></table></div>
+      <p style="margin:16px 0 0"><button id="new-draft" type="button" class="danger">New draft</button></p>
+    </section>
 
+  </div>
 </div>
 
 <script>
